@@ -13,7 +13,7 @@ maplibregl.setWorkerUrl(workerUrl)
 
 const props = defineProps<{ leftInset: number }>()
 
-const { isDark, selectedCvr, flyTarget, view } = useAppState()
+const { isDark, selectedCvr, flyTarget, view, query } = useAppState()
 const { result, selectedCompany, selectedScore } = useCompanies()
 
 const el = ref<HTMLDivElement>()
@@ -209,6 +209,18 @@ onMounted(() => {
   m.on('error', e => console.error('[map]', e.error?.message ?? e))
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
   addHandlers()
+  // Report the visible area so results are limited to what's on screen.
+  let moveTimer: ReturnType<typeof setTimeout> | undefined
+  const reportBounds = () => {
+    clearTimeout(moveTimer)
+    moveTimer = setTimeout(() => {
+      const b = m.getBounds()
+      const r = (x: number) => Math.round(x * 1e4) / 1e4
+      query.bbox = [r(b.getWest()), r(b.getSouth()), r(b.getEast()), r(b.getNorth())]
+    }, 250)
+  }
+  m.on('moveend', reportBounds)
+  m.once('load', reportBounds)
   m.on('style.load', () => {
     addLayers()
     renderMarkers()

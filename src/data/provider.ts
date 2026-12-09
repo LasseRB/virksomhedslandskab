@@ -1,16 +1,15 @@
 // The data layer. The UI only talks to a `CompanyProvider`, so the sample
 // provider below can be swapped for a Supabase/CVR-backed one without UI changes.
 //
-// To add the real source: implement CompanyProvider in e.g. `supabase.ts`
-// (calling a Postgres RPC that filters, scores with the given weights and
-// limits server-side), then return it from `createProvider()` when
-// VITE_DATA_SOURCE=supabase. See README.md and supabase/schema.sql.
+// VITE_DATA_SOURCE=api uses ApiProvider (src/data/api.ts), which reads real CVR
+// data from Postgres through /api (server/api.ts). Anything else uses sample data.
 import type {
   Company, CompanyQuery, Filter, QueryResult, ScoredCompany, SignalKey, Suggestion,
 } from './types'
 import {
   AGE_BANDS, DB25, EMPLOYEE_BANDS, INDUSTRY_GROUPS, LEGAL_FORMS, PLACES, SECTIONS, SIGNALS,
 } from './reference'
+import { ApiProvider } from './api'
 import { companyAgeYears, generateSampleCompanies } from './sample'
 
 export interface CompanyProvider {
@@ -84,6 +83,7 @@ export class SampleProvider implements CompanyProvider {
         return c.employees >= band[1] && c.employees <= band[2]
       })) continue
       if (q.regions.length && !q.regions.includes(c.region)) continue
+      if (q.bbox && (c.lon < q.bbox[0] || c.lat < q.bbox[1] || c.lon > q.bbox[2] || c.lat > q.bbox[3])) continue
       if (q.ageBands.length) {
         const age = companyAgeYears(c)
         if (!q.ageBands.some((a) => {
@@ -217,10 +217,6 @@ let instance: CompanyProvider | undefined
 export function createProvider(): CompanyProvider {
   if (instance) return instance
   const source = import.meta.env.VITE_DATA_SOURCE ?? 'sample'
-  switch (source) {
-    // case 'supabase': instance = new SupabaseProvider(...); break
-    default:
-      instance = new SampleProvider()
-  }
+  instance = source === 'api' ? new ApiProvider() : new SampleProvider()
   return instance
 }

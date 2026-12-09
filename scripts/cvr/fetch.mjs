@@ -61,6 +61,7 @@ const SOURCE = [
   `${V}.aarsbeskaeftigelse`,
   `${V}.kvartalsbeskaeftigelse`,
   `${V}.maanedsbeskaeftigelse`,
+  `${V}.erstMaanedsbeskaeftigelse`, // the current monthly series; the older ones stop around 2019
   `${V}.penheder`,
   `${V}.sidstOpdateret`,
 ]

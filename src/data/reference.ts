@@ -77,34 +77,31 @@ export const DB25: Record<string, string> = {
   '31.00.00': 'Fremstilling af møbler',
 }
 
+export { sectionOf } from '../../shared/dk'
+
+// DB25 hovedafdelinger (NACE rev. 2.1 sections).
 export const SECTIONS: Record<string, string> = {
+  A: 'Landbrug, skovbrug og fiskeri',
+  B: 'Råstofindvinding',
   C: 'Fremstillingsaktiviteter',
+  D: 'Forsyning af el, gas, damp og køling',
+  E: 'Vandforsyning, kloakvæsen, affaldshåndtering og rensning',
   F: 'Bygge- og anlægsaktiviteter',
   G: 'Engroshandel og detailhandel',
   H: 'Transport og godshåndtering',
   I: 'Overnatningsfaciliteter og restaurationsaktiviteter',
+  J: 'Udgivelse, radio- og tv-udsendelse samt produktion og distribution af indhold',
   K: 'Telekommunikation, computerprogrammering, it-konsulentaktiviteter mv.',
+  L: 'Finansierings- og forsikringsvirksomhed',
+  M: 'Fast ejendom',
   N: 'Liberale, videnskabelige og tekniske aktiviteter',
+  O: 'Administrative tjenesteydelser og hjælpetjenester',
+  P: 'Offentlig administration og forsvar; socialsikring',
   Q: 'Undervisning',
   R: 'Aktiviteter inden for sundheds- og socialvæsen',
   S: 'Kultur, sport og fritidsaktiviteter',
   T: 'Andre serviceydelser',
-}
-
-// Simplified DB25 code → hovedafdeling mapping for the sample codes.
-export function sectionOf(code: string): string {
-  const n = Number(code.slice(0, 2))
-  if (n <= 33) return 'C'
-  if (n <= 43) return 'F'
-  if (n <= 47) return 'G'
-  if (n <= 53) return 'H'
-  if (n <= 56) return 'I'
-  if (n <= 63) return 'K'
-  if (n <= 75) return 'N'
-  if (n === 85) return 'Q'
-  if (n <= 88) return 'R'
-  if (n <= 93) return 'S'
-  return 'T'
+  U: 'Private husholdninger med ansat medhjælp',
 }
 
 // Readable industry groups: name words used by the sample generator, each tied to a DB25 code.

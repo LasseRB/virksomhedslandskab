@@ -100,7 +100,7 @@ export function generateSampleCompanies(seed = 7): Company[] {
         legalForm,
         industryDb25: code,
         industryName: DB25[code],
-        industrySection: sectionOf(code),
+        industrySection: sectionOf(code) ?? "",
         industryGroup: group,
         street: `${pick(STREETS)} ${1 + Math.floor(rnd() * 120)}`,
         zip: place.zip,
@@ -136,6 +136,6 @@ export function generateSampleCompanies(seed = 7): Company[] {
   return out
 }
 
-export function companyAgeYears(c: Company, today = SAMPLE_TODAY): number {
+export function companyAgeYears(c: Company, today = new Date()): number {
   return (today.getTime() - new Date(c.foundedOn).getTime()) / (365.25 * 24 * 3600 * 1000)
 }

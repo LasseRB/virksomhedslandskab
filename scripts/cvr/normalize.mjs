@@ -64,12 +64,41 @@ function employees(v) {
   return best ? { count: pick(best.x), period: best.period, asOf: stamp(best.x) } : { count: null, period: null, asOf: null }
 }
 
-// Yearly history, used for the growth signal and the card's chart.
-function employeeHistory(v) {
-  return (v.aarsbeskaeftigelse ?? [])
-    .map(x => ({ year: x.aar, count: typeof x.antalAnsatte === 'number' ? x.antalAnsatte : Number(/ANTAL_(\d+)_/.exec(x.intervalKodeAntalAnsatte ?? '')?.[1] ?? NaN) }))
-    .filter(x => x.year && Number.isFinite(x.count))
-    .sort((a, b) => a.year - b.year)
+const countOf = x => (typeof x?.antalAnsatte === 'number' ? x.antalAnsatte : Number(/ANTAL_(\d+)_/.exec(x?.intervalKodeAntalAnsatte ?? '')?.[1] ?? NaN))
+
+// Monthly series, newest data first by source: ERST's current series, then the older CVR one.
+function monthlySeries(v) {
+  const byMonth = new Map()
+  for (const list of [v.maanedsbeskaeftigelse, v.erstMaanedsbeskaeftigelse]) {
+    for (const x of list ?? []) {
+      const n = countOf(x)
+      if (x.aar && x.maaned && Number.isFinite(n)) byMonth.set(x.aar * 12 + (x.maaned - 1), n)
+    }
+  }
+  return [...byMonth.entries()].sort((a, b) => a[0] - b[0]) // [monthIndex, count]
+}
+
+// Yearly history for the card's chart: the last reported month of each year, else the yearly figure.
+function employeeHistory(v, monthly) {
+  const years = new Map()
+  for (const x of v.aarsbeskaeftigelse ?? []) {
+    const n = countOf(x)
+    if (x.aar && Number.isFinite(n)) years.set(x.aar, n)
+  }
+  for (const [mi, n] of monthly) years.set(Math.floor(mi / 12), n)
+  return [...years.entries()].sort((a, b) => a[0] - b[0]).slice(-5).map(([year, count]) => ({ year, count }))
+}
+
+// Growth: latest monthly figure vs. the one about a year earlier, only if the latest is recent.
+function growthSignal(monthly) {
+  if (!monthly.length) return false
+  const nowIdx = TODAY.getFullYear() * 12 + TODAY.getMonth()
+  const [lastIdx, last] = monthly.at(-1)
+  if (nowIdx - lastIdx > 18) return false
+  const before = monthly.filter(([mi]) => mi <= lastIdx - 11).at(-1)
+  if (!before || lastIdx - before[0] > 15) return false
+  const [, prev] = before
+  return prev > 0 ? last / prev >= 1.3 : last >= 4
 }
 
 const missing = { name: 0, address: 0, industry: 0, founded: 0, employees: 0 }
@@ -89,11 +118,11 @@ function normalize(doc) {
   const addresses = v.beliggenhedsadresse ?? []
   const website = current(v.hjemmeside)[0]?.kontaktoplysning ?? null
   const emp = employees(v)
-  const history = employeeHistory(v)
+  const monthly = monthlySeries(v)
+  const history = employeeHistory(v, monthly)
   const industry = prettyCode(m.nyesteHovedbranche?.branchekode)
   const foundedOn = m.stiftelsesDato ?? null
   const ageYears = foundedOn ? (TODAY - new Date(foundedOn)) / (365.25 * 24 * 3600 * 1000) : null
-  const lastTwo = history.slice(-2)
 
   if (!m.nyesteNavn?.navn) missing.name++
   if (!addr.postnummer) missing.address++
@@ -128,7 +157,7 @@ function normalize(doc) {
     geo_quality: null,
     updated_at: v.sidstOpdateret ?? null,
     signals: {
-      growth: lastTwo.length === 2 && lastTwo[0].count > 0 ? lastTwo[1].count / lastTwo[0].count >= 1.3 : false,
+      growth: growthSignal(monthly),
       size: emp.count !== null && emp.count >= 5 && emp.count <= 49,
       age: ageYears !== null && ageYears >= 1 && ageYears < 5,
       newly: ageYears !== null && ageYears < 1,

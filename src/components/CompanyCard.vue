@@ -16,7 +16,7 @@ const TONE_TEXT = { strong: 'text-strong', possible: 'text-possible', low: 'text
 
 const growth = computed(() => {
   const h = c.value?.employeeHistory
-  if (!h) return null
+  if (!h || h.length < 2) return null
   const prev = h[h.length - 2].count
   return prev ? Math.round((h[h.length - 1].count / prev - 1) * 100) : null
 })
@@ -43,6 +43,7 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         <h2 class="text-base font-semibold">{{ c.name }}</h2>
         <p class="text-muted-foreground mt-0.5 text-xs">
           CVR {{ c.cvr }} · {{ c.legalForm.name }} · {{ c.street }}, {{ c.zip }} {{ c.city }} · {{ c.industryGroup }}
+          <span v-if="c.geoQuality === 'rough'" title="Placed at the postcode's centre until exact address geocoding is added"> · approximate map position</span>
         </p>
         <p class="text-muted-foreground mt-0.5 text-xs">
           Branchekode
@@ -89,10 +90,12 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
           </div>
           <div class="flex flex-col gap-0.5">
             <small class="text-muted-foreground text-[11px]">Employees</small>
-            <strong class="text-[22px] leading-tight tracking-tight">{{ c.employees }}</strong>
-            <em class="text-[11px] not-italic" :class="growth === null || growth >= 0 ? 'text-strong' : 'text-sel'">
-              {{ growth === null ? 'New this year' : `${growth >= 0 ? '↗' : '↘'} ${Math.abs(growth)}% in 12 months` }}
+            <strong class="text-[22px] leading-tight tracking-tight">{{ c.employeesKnown === false ? '–' : c.employees }}</strong>
+            <em v-if="c.employeesKnown === false" class="text-muted-foreground text-[11px] not-italic">Not reported to CVR</em>
+            <em v-else-if="growth !== null" class="text-[11px] not-italic" :class="growth >= 0 ? 'text-strong' : 'text-sel'">
+              {{ `${growth >= 0 ? '↗' : '↘'} ${Math.abs(growth)}% in a year` }}
             </em>
+            <em v-else class="text-muted-foreground text-[11px] not-italic">{{ c.employeesAsOf ? `As of ${c.employeesAsOf}` : 'No history yet' }}</em>
           </div>
           <div class="flex flex-col gap-0.5">
             <small class="text-muted-foreground text-[11px]">Company age</small>
@@ -109,7 +112,7 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         </div>
 
         <div class="flex items-end gap-3">
-          <div class="flex flex-col gap-1">
+          <div v-if="c.employeeHistory.length" class="flex flex-col gap-1">
             <small class="text-muted-foreground text-[11px]">Employees over time</small>
             <div class="flex h-10 items-end gap-1" role="img" :aria-label="c.employeeHistory.map(h => `${h.year}: ${h.count}`).join(', ')">
               <div v-for="h in c.employeeHistory" :key="h.year" class="flex flex-col items-center gap-0.5">
@@ -131,7 +134,10 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
       </TabsContent>
 
       <TabsContent value="contacts" class="flex flex-col gap-2.5">
-        <div class="flex flex-col overflow-hidden rounded-xl border">
+        <p v-if="!c.contacts.length" class="text-muted-foreground rounded-xl border border-dashed p-3 text-[13px]">
+          No contacts yet. People from CVR (directors, board) and from the company's website aren't imported yet.
+        </p>
+        <div v-else class="flex flex-col overflow-hidden rounded-xl border">
           <div v-for="p in c.contacts" :key="p.name + p.role" class="flex items-center gap-2.5 border-b px-3 py-2 last:border-b-0">
             <span class="bg-muted grid size-7.5 shrink-0 place-items-center rounded-full border text-[11px] font-semibold">{{ initials(p.name) }}</span>
             <span class="flex min-w-0 flex-1 flex-col">
@@ -147,7 +153,7 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         </div>
         <p class="text-muted-foreground text-[11.5px]">
           <template v-if="c.legalForm.code === 'Enkeltmandsvirksomhed'">Sole proprietorship: the owner is a private person, so GDPR applies. Keep only what you need. </template>
-          Names come from CVR management and the company's own website. LinkedIn links open a search on LinkedIn; nothing is scraped. Sample names.
+          Names come from CVR management and the company's own website. LinkedIn links open a search on LinkedIn; nothing is scraped. {{ c.linkedin ? 'Sample names.' : '' }}
         </p>
       </TabsContent>
 
@@ -180,7 +186,7 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
           </Button>
         </div>
         <p class="text-muted-foreground text-[11.5px]">
-          The real app will check the website automatically and match the LinkedIn page by name, address and domain. Sample data.
+          {{ c.linkedin ? 'LinkedIn figures here are sample data.' : 'No LinkedIn data yet.' }} Automatic website checks and LinkedIn matching by name, address and domain come later.
         </p>
       </TabsContent>
     </Tabs>

@@ -20,6 +20,8 @@ const query = reactive({
   ageBands: [] as string[],
   presence: [] as string[],
   hideAdProtected: true,
+  // Visible map area, set by MapView; the list and map show the top companies inside it.
+  bbox: undefined as [number, number, number, number] | undefined,
 })
 
 const selectedCvr = ref<string | null>(null)

@@ -10,7 +10,7 @@ import { AGE_BANDS, EMPLOYEE_BANDS, PRESENCE, REGIONS } from '@/data/reference'
 import type { FilterKind } from '@/data/types'
 
 const { query, selectedCvr, flyTarget } = useAppState()
-const { result } = useCompanies()
+const { result, provider, error } = useCompanies()
 const showFilters = ref(false)
 
 const KIND_LABEL: Record<FilterKind, string> = {
@@ -91,7 +91,9 @@ const typeShort = (code: string) => (code === 'Enkeltmandsvirksomhed' ? 'Enkeltm
 
     <div class="flex items-center justify-between text-sm font-semibold">
       Top prospects
-      <small class="text-muted-foreground text-xs font-normal">{{ result.total }} of {{ result.datasetSize }} sample companies</small>
+      <small class="text-muted-foreground text-xs font-normal">
+        {{ result.total.toLocaleString('da-DK') }} in view of {{ result.datasetSize.toLocaleString('da-DK') }}{{ provider.label === 'Sample data' ? ' sample' : '' }} companies
+      </small>
     </div>
 
     <div class="-mx-1 flex min-h-0 flex-col gap-0.5 overflow-auto px-1">
@@ -113,7 +115,8 @@ const typeShort = (code: string) => (code === 'Enkeltmandsvirksomhed' ? 'Enkeltm
         </span>
         <span class="shrink-0 text-[13px] font-bold tabular-nums" :class="TONE_TEXT[scoreTone(score)]">{{ score }}</span>
       </button>
-      <p v-if="!result.items.length" class="text-muted-foreground px-1 py-2.5 text-[13px]">
+      <p v-if="error" class="text-sel px-1 py-2.5 text-[13px]">Couldn't load companies: {{ error }}</p>
+      <p v-else-if="!result.items.length" class="text-muted-foreground px-1 py-2.5 text-[13px]">
         No companies match. Remove a filter or search for something else.
       </p>
     </div>

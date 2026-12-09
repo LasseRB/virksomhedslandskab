@@ -4,8 +4,8 @@ A map of Danish companies that ranks them as prospects. You drag and zoom a map 
 CVR number, place, industry, branchekode (DB25) or company type, pick a scoring profile, and open a company
 card with its score, signals, contacts and website/LinkedIn checks.
 
-This is the first iteration (MVP). It runs on **built-in sample data** (422 made-up companies) behind a data
-layer that can be swapped for real CVR data later.
+This is the first iteration (MVP). It shows **real CVR data** from a local Postgres database (see "Pulling real CVR data"),
+or built-in sample data with `VITE_DATA_SOURCE=sample`.
 
 ## Run it
 
@@ -48,10 +48,15 @@ Profiles, shortlist and saved searches are stored in the browser's localStorage 
 | `src/data/reference.ts` | Signals, starter profiles, legal forms, DB25 codes, places |
 | `src/data/sample.ts` | Deterministic sample data generator |
 | `src/data/provider.ts` | `CompanyProvider` interface, `SampleProvider`, scoring, `createProvider()` |
+| `src/data/api.ts` | `ApiProvider`: the app's real-data source, calls `/api` |
 | `src/composables/` | App state (profiles, shortlist, filters) and the query/result wiring |
 | `src/components/` | Map, search, list panel, company card, profile editor, shortlist, new companies |
 | `src/components/ui/` | shadcn-vue components |
-| `supabase/schema.sql` | Draft Postgres/PostGIS schema for the real data |
+| `db/schema.sql` | Postgres schema for the real data |
+| `server/api.ts` | `/api` endpoints (query, company, suggest, recent) over Postgres |
+| `netlify/functions/api.ts` | Runs `server/api.ts` on Netlify |
+| `shared/dk.ts` | Kommune→region, legal forms, industry groups, hovedafdelinger |
+| `scripts/` | CVR fetch/normalize, postcode geocoding, database import |
 
 ## Pulling real CVR data
 
@@ -76,26 +81,45 @@ Your CVR login goes in `.env`, which is gitignored. It is only read by the scrip
    It also prints how many rows are missing a name, address, industry, founding date or employee count. After
    the first real run, high numbers there mean a CVR field name needs adjusting in `scripts/cvr/normalize.mjs`.
 
+5. Give companies a map position. For now each one is placed near its postcode's centre (one cached
+   OpenStreetMap lookup per postcode, about a second each):
+   ```bash
+   npm run geo:postcodes
+   ```
+6. Load them into the database (`DATABASE_URL` in `.env`, local Postgres.app by default). Safe to re-run:
+   ```bash
+   npm run db:import
+   ```
+7. With `VITE_DATA_SOURCE=api` in `.env`, `npm run dev` now shows the real companies. The dev server serves
+   `/api` from `server/api.ts`, the same code Netlify runs as a function in production.
+
+`npm run data:refresh` runs steps 3–6 in one go (add fetch options after `--`).
+
 Everything under `data/` stays on your machine (gitignored). The CVR connection lives in one module,
 `scripts/cvr/client.mjs`, so a move to Datafordeler only changes that file.
 
-Still to build: geocoding (CVR addresses have no coordinates; the plan joins them to DAR address points),
-loading the rows into Supabase, and a `SupabaseProvider` so the app shows them.
+### Local database
 
-## Swapping in real CVR data
+The app uses the Postgres server from Postgres.app with a database called `virksomhedslandskab`. If it
+isn't running after a restart, open Postgres.app and press Start, or run:
+```bash
+/Applications/Postgres.app/Contents/Versions/18/bin/pg_ctl -D "$HOME/Library/Application Support/Postgres/var-18" start
+```
+The schema is in `db/schema.sql`; `db:import` applies it.
 
-The UI only talks to `CompanyProvider` (`query`, `getCompany`, `suggest`, `recent`). To go live:
+### Known gaps
 
-1. Confirm CVR system-to-system access (see the plan's curl check) and load CVR + DAR into Supabase with a
-   nightly job, using `supabase/schema.sql` as the starting point.
-2. Add a `SupabaseProvider` in `src/data/` that calls a `search_companies` RPC (filters + weights in, scored
-   rows out) and maps rows to `Company`.
-3. Return it from `createProvider()` when `VITE_DATA_SOURCE=supabase` (see `.env.example`).
-4. Move profiles and shortlist from localStorage to the `scoring_profiles` and `shortlist` tables.
+- **Map positions are approximate** (postcode centre plus a small offset). Exact positions need DAR address
+  points from Datafordeler, which needs a Datafordeler user and API key.
+- **No people or LinkedIn data** for real companies yet; the Contacts tab is empty for them.
+- **Moved-address arcs** aren't drawn for real data (the old address has no coordinates).
+- The list and map show the top 2,000 companies in the visible map area for the chosen profile.
 
 ## Deploy
 
-`netlify.toml` is ready (build `npm run build`, publish `dist`, SPA redirect). Nothing has been deployed.
+`netlify.toml` is ready (build `npm run build`, publish `dist`, SPA redirect) and `/api` runs as a Netlify
+Function. A deployed site needs a hosted Postgres (e.g. Supabase or Neon) with `DATABASE_URL` set in Netlify.
+Nothing has been deployed.
 
 ## Notes
 

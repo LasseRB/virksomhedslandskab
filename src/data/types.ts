@@ -55,6 +55,8 @@ export interface Company {
   movedFrom?: [number, number] // [lat, lon] of previous address
   foundedOn: string // ISO date
   employees: number
+  employeesKnown?: boolean // false when CVR has no employee figure
+  employeesAsOf?: string // e.g. '2026-06'
   employeeHistory: { year: number; count: number }[]
   website?: string
   websiteSource?: 'CVR' | 'Domain check'
@@ -81,6 +83,10 @@ export interface CompanyQuery {
   hideAdProtected: boolean
   weights: Partial<Record<SignalKey, number>>
   limit?: number
+  /** Visible map area [west, south, east, north]; omitted means everywhere. */
+  bbox?: [number, number, number, number]
+  /** Industry groups that count as "Industry fit". */
+  liked?: string[]
 }
 
 export interface ScoredCompany {

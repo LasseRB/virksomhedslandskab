@@ -6,6 +6,7 @@ import { useAppState } from './useAppState'
 const provider = createProvider()
 const result = shallowRef<QueryResult>({ items: [], total: 0, datasetSize: 0 })
 const loading = ref(false)
+const error = ref<string | null>(null)
 const selectedCompany = shallowRef<Company | undefined>()
 let started = false
 
@@ -20,10 +21,18 @@ export function useCompanies() {
       async () => {
         const mine = ++seq
         loading.value = true
-        const r = await provider.query({ ...query, weights: activeProfile.value.weights })
-        if (mine === seq) {
-          result.value = r
-          loading.value = false
+        try {
+          const r = await provider.query({ ...query, weights: activeProfile.value.weights })
+          if (mine === seq) {
+            result.value = r
+            error.value = null
+          }
+        }
+        catch (err) {
+          if (mine === seq) error.value = err instanceof Error ? err.message : String(err)
+        }
+        finally {
+          if (mine === seq) loading.value = false
         }
       },
       { immediate: true },
@@ -41,7 +50,7 @@ export function useCompanies() {
     return i >= 0 ? i + 1 : null
   })
 
-  return { provider, result, loading, selectedCompany, selectedScore, selectedRank }
+  return { provider, result, loading, error, selectedCompany, selectedScore, selectedRank }
 }
 
 export function scoreTone(score: number): 'strong' | 'possible' | 'low' {
