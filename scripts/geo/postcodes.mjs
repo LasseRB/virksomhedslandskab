@@ -10,6 +10,12 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 
+// Greenland (39xx) and Faroe (3-digit) postcodes are left out of the app.
+const isDanishPostcode = (zip) => {
+  const n = Number(zip)
+  return Number.isInteger(n) && n >= 1000 && n <= 9999 && !(n >= 3900 && n <= 3999)
+}
+
 const INPUT = 'data/cvr/companies.ndjson'
 const CACHE = 'data/geo/postcodes.json'
 const UA = 'virksomhedslandskab-geocoder/0.1 (postcode centroids, cached)'
@@ -19,7 +25,7 @@ const wanted = new Map() // zip -> { city, municipality }
 for await (const line of createInterface({ input: createReadStream(INPUT), crlfDelay: Infinity })) {
   if (!line.trim()) continue
   const r = JSON.parse(line)
-  if (r.zip && !wanted.has(r.zip)) wanted.set(r.zip, { city: r.city, municipality: r.municipality })
+  if (r.zip && isDanishPostcode(r.zip) && !wanted.has(r.zip)) wanted.set(r.zip, { city: r.city, municipality: r.municipality })
 }
 const todo = [...wanted.keys()].filter(z => !(z in cache)).sort()
 console.log(`${wanted.size} postcodes in the data, ${todo.length} not cached yet${todo.length ? ` (about ${Math.ceil(todo.length * 1.1 / 60)} min)` : ''}`)

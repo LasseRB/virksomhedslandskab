@@ -101,6 +101,7 @@ function growthSignal(monthly) {
   return prev > 0 ? last / prev >= 1.3 : last >= 4
 }
 
+let outsideDk = 0
 const missing = { name: 0, address: 0, industry: 0, founded: 0, employees: 0 }
 
 function normalize(doc) {
@@ -111,6 +112,9 @@ function normalize(doc) {
   if (!active && !args['include-inactive']) return null
 
   const addr = m.nyesteBeliggenhedsadresse ?? {}
+  // Leave out Greenland (39xx) and the Faroe Islands (3-digit postcodes).
+  const zipN = Number(addr.postnummer)
+  if (!(zipN >= 1000 && zipN <= 9999) || (zipN >= 3900 && zipN <= 3999)) { outsideDk++; return null }
   const names = (v.navne ?? []).slice().sort((a, b) => (a.periode?.gyldigFra ?? '').localeCompare(b.periode?.gyldigFra ?? ''))
   const latestName = names.at(-1)
   const previousName = names.length > 1 ? names.at(-2)?.navn : null
@@ -192,4 +196,5 @@ await new Promise(r => out.on('close', r))
 
 console.log(`Read ${read.toLocaleString('da-DK')} records from ${input}`)
 console.log(`✓ Wrote ${kept.toLocaleString('da-DK')} ${args['include-inactive'] ? '' : 'active '}companies to ${output}${bad ? ` (${bad} unreadable lines skipped)` : ''}`)
+if (outsideDk) console.log(`  Left out ${outsideDk.toLocaleString('da-DK')} companies outside Denmark (Greenland, Faroe Islands) or without a postcode`)
 console.log('  Missing values among kept companies:', Object.entries(missing).map(([k, n]) => `${k} ${n}`).join(', '))

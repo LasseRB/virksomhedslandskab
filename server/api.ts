@@ -172,16 +172,28 @@ async function query(q: CompanyQuery & { bbox?: [number, number, number, number]
   const liked = p(likedParam(q.liked))
   const score = scoreSql(q.weights).replaceAll('$LIKED', liked)
   const limit = Math.min(Number(q.limit) || MAX_ROWS, MAX_ROWS)
+  // Rank on narrow rows first (fast even across the whole country), then load full rows for the winners.
+  // The list doesn't need employee_history; the card loads it via /company/:cvr.
+  const where_ = where.join(' and ')
   const sql = `
-    select *, industry_group = any(${liked}) as s_fit, ${score} as score, count(*) over () as total
-    from companies
-    where ${where.join(' and ')}
-    order by score desc, employees desc nulls last, cvr
-    limit ${limit}`
-  const [{ rows }, size] = await Promise.all([db().query(sql, params), datasetSize()])
+    with ranked as (
+      select cvr, ${score} as score, employees
+      from companies
+      where ${where_}
+      order by score desc, employees desc nulls last, cvr
+      limit ${limit}
+    )
+    select c.*, '[]'::jsonb as employee_history, r.score, c.industry_group = any(${liked}) as s_fit
+    from ranked r join companies c using (cvr)
+    order by r.score desc, c.employees desc nulls last, c.cvr`
+  const [{ rows }, { rows: [{ n }] }, size] = await Promise.all([
+    db().query(sql, params),
+    db().query(`select count(*)::int as n from companies where ${where_}`, params.slice(0, params.length - 1)),
+    datasetSize(),
+  ])
   return {
     items: rows.map(r => ({ company: rowToCompany(r), score: r.score })),
-    total: rows.length ? Number(rows[0].total) : 0,
+    total: n,
     datasetSize: size,
   }
 }
@@ -219,18 +231,21 @@ async function suggest(text: string): Promise<Suggestion[]> {
   const out: Suggestion[] = []
   const q = (sql: string, params: unknown[]) => db().query(sql, params).then(r => r.rows)
 
-  const [forms, codes, places, groups, companies] = await Promise.all([
-    q(`select legal_form, max(legal_form_name) as name, count(*)::int as n from companies
-       where legal_form ilike $1 or legal_form_name ilike $1 group by legal_form order by n desc limit 4`, [like]),
-    q(`select industry_db25 as code, max(industry_name) as name, count(*)::int as n from companies
-       where industry_db25 is not null and (${isCode ? `replace(industry_db25, '.', '') like $2 or ` : ''}industry_name ilike $1)
-       group by industry_db25 order by n desc limit 5`, isCode ? [like, `${digits}%`] : [like]),
-    q(`select place, kind, max(municipality) as muni, max(region) as region, avg(lat) as lat, avg(lon) as lon, count(*)::int as n from (
-         select city as place, 'city' as kind, municipality, region, lat, lon from companies where city ilike $1 or zip like $2
-         union all
-         select municipality, 'kommune', municipality, region, lat, lon from companies where municipality ilike $1
-       ) t where place is not null group by place, kind order by n desc limit 4`, [like, `${digits}%`]),
-    q(`select industry_group as g, count(*)::int as n from companies where industry_group = any($1) group by 1`,
+  // Facet lookups hit the small pre-counted search_facets view; only the company lookup touches the big table.
+  const [forms, codes, codePrefix, places, groups, companies] = await Promise.all([
+    q(`select value as legal_form, label as name, n from search_facets
+       where kind = 'type' and (value ilike $1 or label ilike $1) order by n desc limit 4`, [like]),
+    q(`select value as code, label as name, n from search_facets
+       where kind = 'code' and (${isCode ? `replace(value, '.', '') like $2 or ` : ''}label ilike $1)
+       order by n desc limit 5`, isCode ? [like, `${digits}%`] : [like]),
+    isCode && digits.length <= 4
+      ? q(`select coalesce(sum(n), 0)::int as n from search_facets where kind = 'code' and replace(value, '.', '') like $1`, [`${digits}%`])
+      : Promise.resolve([{ n: 0 }]),
+    q(`select value as place, kind, muni, region, lat, lon, n from search_facets
+       where (kind = 'city' and (value ilike $1 or ${/^\d{2,4}$/.test(digits) ? `zips ~ ('(^| )' || $2)` : 'false'}))
+          or (kind = 'kommune' and value ilike $1)
+       order by n desc limit 4`, [like, digits]),
+    q(`select value as g, n from search_facets where kind = 'group' and value = any($1)`,
       [INDUSTRY_GROUP_NAMES.filter(g => g.toLowerCase().includes(raw.toLowerCase()))]),
     q(`select cvr, name, city from companies where name ilike $1 or previous_name ilike $1 ${cvrLike ? 'or cvr like $3' : ''}
        order by (name ilike $2) desc, employees desc nulls last limit 5`,
@@ -240,10 +255,9 @@ async function suggest(text: string): Promise<Suggestion[]> {
   for (const f of forms) {
     out.push({ group: 'Company type (virksomhedsform)', label: f.name && f.name !== f.legal_form ? `${f.name} (${f.legal_form})` : f.legal_form, meta: `${f.n} companies`, filter: { kind: 'type', value: f.legal_form, label: f.legal_form } })
   }
-  if (isCode && digits.length <= 4) {
-    const { rows } = await db().query(`select count(*)::int as n from companies where replace(industry_db25, '.', '') like $1`, [`${digits}%`])
+  if (isCode && digits.length <= 4 && codePrefix[0]?.n) {
     const pretty = digits.replace(/^(\d\d)(\d\d?)$/, '$1.$2')
-    if (rows[0].n) out.push({ group: 'Branchekode (DB25)', label: `All codes starting with ${pretty}`, meta: `${rows[0].n} companies`, filter: { kind: 'code', value: digits, label: `${pretty}…` } })
+    out.push({ group: 'Branchekode (DB25)', label: `All codes starting with ${pretty}`, meta: `${codePrefix[0].n} companies`, filter: { kind: 'code', value: digits, label: `${pretty}…` } })
   }
   for (const c of codes) {
     out.push({ group: 'Branchekode (DB25)', label: `${c.code} ${c.name}`, meta: `${c.n} companies`, filter: { kind: 'code', value: c.code, label: `${c.code} ${String(c.name).split(' ').slice(0, 2).join(' ').replace(/[,;]$/, '')}…` } })

@@ -2,6 +2,8 @@
 -- Applied by `npm run db:import`, which is safe to run repeatedly.
 -- Plain lat/lon columns keep it portable; PostGIS can be added later for vector tiles.
 
+create extension if not exists pg_trgm; -- fast "contains" search on names
+
 create table if not exists companies (
   cvr               text primary key,
   name              text not null,
@@ -48,6 +50,31 @@ create index if not exists companies_db25_idx on companies (industry_db25);
 create index if not exists companies_group_idx on companies (industry_group);
 create index if not exists companies_founded_idx on companies (founded_on);
 create index if not exists companies_zip_idx on companies (zip);
+create index if not exists companies_name_trgm_idx on companies using gin (name gin_trgm_ops);
+create index if not exists companies_city_trgm_idx on companies using gin (city gin_trgm_ops);
+create index if not exists companies_industry_name_trgm_idx on companies using gin (industry_name gin_trgm_ops);
+
+-- Pre-counted search facets (company types, branchekoder, cities, kommuner, industry groups)
+-- so search suggestions don't aggregate the whole register on each keystroke.
+-- Refreshed at the end of every `npm run db:import`.
+create materialized view if not exists search_facets as
+  select 'type' as kind, legal_form as value, max(legal_form_name) as label,
+         null::text as muni, null::text as region, null::float8 as lat, null::float8 as lon, null::text as zips, count(*)::int as n
+    from companies group by legal_form
+  union all
+  select 'code', industry_db25, max(industry_name), null, null, null, null, null, count(*)::int
+    from companies where industry_db25 is not null group by industry_db25
+  union all
+  select 'city', city, city, max(municipality), max(region), avg(lat), avg(lon), string_agg(distinct zip, ' '), count(*)::int
+    from companies where city is not null group by city
+  union all
+  select 'kommune', municipality, municipality, municipality, max(region), avg(lat), avg(lon), null, count(*)::int
+    from companies where municipality is not null group by municipality
+  union all
+  select 'group', industry_group, industry_group, null, null, null, null, null, count(*)::int
+    from companies where industry_group is not null group by industry_group
+with no data;
+create index if not exists search_facets_kind_idx on search_facets (kind);
 
 -- Later: shortlist, saved searches and profiles move here from the browser's localStorage.
 create table if not exists scoring_profiles (

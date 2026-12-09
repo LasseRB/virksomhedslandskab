@@ -1,0 +1,21 @@
+// `npm run data:refresh -- [fetch options]` — runs the whole pipeline:
+//   cvr:fetch (with your options, e.g. --kommune 101) → cvr:normalize → geo:postcodes → db:import
+// Stops at the first step that fails.
+import { spawnSync } from 'node:child_process'
+
+const fetchArgs = process.argv.slice(2)
+const steps = [
+  ['cvr:fetch', fetchArgs],
+  ['cvr:normalize', []],
+  ['geo:postcodes', []],
+  ['db:import', []],
+]
+for (const [script, args] of steps) {
+  console.log(`\n▶ npm run ${script}${args.length ? ` -- ${args.join(' ')}` : ''}`)
+  const r = spawnSync('npm', ['run', '--silent', script, ...(args.length ? ['--', ...args] : [])], { stdio: 'inherit' })
+  if (r.status !== 0) {
+    console.error(`\n✗ ${script} failed; stopping. Fix the problem and run that step (and the ones after it) again.`)
+    process.exit(r.status ?? 1)
+  }
+}
+console.log('\n✓ Data refreshed. Start the app with `npm run dev`.')

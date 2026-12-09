@@ -97,3 +97,12 @@ export function sectionOf(code: string | null | undefined): string | null {
 
 export const B2C_GROUPS = ['Restaurants and cafés', 'Retail', 'Health and beauty', 'Hospitality', 'Fitness']
 export const DEFAULT_LIKED_GROUPS = ['Restaurants and cafés', 'Retail', 'Hospitality', 'Health and beauty']
+
+/**
+ * True for Danish postcodes (1000–9999) outside Greenland (39xx). CVR also holds companies in
+ * Greenland and the Faroe Islands (3-digit postcodes), which this app leaves out.
+ */
+export function isDanishPostcode(zip: string | number | null | undefined): boolean {
+  const n = Number(zip)
+  return Number.isInteger(n) && n >= 1000 && n <= 9999 && !(n >= 3900 && n <= 3999)
+}

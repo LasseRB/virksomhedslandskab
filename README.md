@@ -9,7 +9,8 @@ or built-in sample data with `VITE_DATA_SOURCE=sample`.
 
 ## Run it
 
-Needs Node 22 or newer (`.nvmrc` says 24).
+Needs Node 20.19 or newer (`.nvmrc` says 24). The data scripts run on Node 20 too: the TypeScript
+import step goes through `tsx`, which is installed with the project.
 
 ```bash
 nvm use
@@ -93,7 +94,11 @@ Your CVR login goes in `.env`, which is gitignored. It is only read by the scrip
 7. With `VITE_DATA_SOURCE=api` in `.env`, `npm run dev` now shows the real companies. The dev server serves
    `/api` from `server/api.ts`, the same code Netlify runs as a function in production.
 
-`npm run data:refresh` runs steps 3–6 in one go (add fetch options after `--`).
+`npm run data:refresh` runs steps 3–6 in one go and stops at the first step that fails. Fetch options go
+after `--` and are passed to the fetch step only, e.g. `npm run data:refresh -- --kommune 101`.
+
+Only Danish addresses are kept. Companies registered in Greenland (39xx) or the Faroe Islands are skipped,
+since the map and the postcode lookup cover Denmark only.
 
 Everything under `data/` stays on your machine (gitignored). The CVR connection lives in one module,
 `scripts/cvr/client.mjs`, so a move to Datafordeler only changes that file.
@@ -105,7 +110,8 @@ isn't running after a restart, open Postgres.app and press Start, or run:
 ```bash
 /Applications/Postgres.app/Contents/Versions/18/bin/pg_ctl -D "$HOME/Library/Application Support/Postgres/var-18" start
 ```
-The schema is in `db/schema.sql`; `db:import` applies it.
+The schema is in `db/schema.sql`; `db:import` applies it and refreshes the pre-counted search facets
+(`search_facets`) that the search box uses.
 
 ### Known gaps
 

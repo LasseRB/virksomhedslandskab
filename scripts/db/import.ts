@@ -5,9 +5,10 @@ import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import pg from 'pg'
-import { industryGroupOf, legalFormCode, regionOfKommune, sectionOf } from '../../shared/dk.ts'
+import { industryGroupOf, isDanishPostcode, legalFormCode, regionOfKommune, sectionOf } from '../../shared/dk.ts'
 
-const INPUT = process.argv[2] ?? 'data/cvr/companies.ndjson'
+// Optional input file; any other arguments (e.g. fetch options passed along by data:refresh) are ignored.
+const INPUT = process.argv.slice(2).find(a => a.endsWith('.ndjson')) ?? 'data/cvr/companies.ndjson'
 if (!process.env.DATABASE_URL) {
   console.error('Missing DATABASE_URL. Set it in .env (see .env.example).')
   process.exit(1)
@@ -75,10 +76,13 @@ async function flush(rows: unknown[][]) {
 let batch: unknown[][] = []
 let n = 0
 let noGeo = 0
+let skipped = 0
 const started = Date.now()
 for await (const line of createInterface({ input: createReadStream(INPUT), crlfDelay: Infinity })) {
   if (!line.trim()) continue
-  const row = toRow(JSON.parse(line))
+  const r = JSON.parse(line)
+  if (!isDanishPostcode(r.zip)) { skipped++; continue }
+  const row = toRow(r)
   if (row[23] === null) noGeo++
   batch.push(row)
   n++
@@ -90,8 +94,10 @@ for await (const line of createInterface({ input: createReadStream(INPUT), crlfD
 }
 await flush(batch)
 await client.query('analyze companies')
+await client.query('refresh materialized view search_facets')
 const { rows: [{ total }] } = await client.query('select count(*)::int as total from companies')
 await client.end()
 
 console.log(`✓ Imported ${n.toLocaleString('da-DK')} companies in ${Math.round((Date.now() - started) / 1000)}s; the table now has ${total.toLocaleString('da-DK')}.`)
+if (skipped) console.log(`  Skipped ${skipped.toLocaleString('da-DK')} companies outside Denmark (Greenland, Faroe Islands) or without a postcode.`)
 if (noGeo) console.log(`  ${noGeo} have no map position yet. Run \`npm run geo:postcodes\`, then import again.`)
