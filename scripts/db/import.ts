@@ -1,6 +1,7 @@
 // `npm run db:import` — loads data/cvr/companies.ndjson into the database.
 // Local file by default (data/companies.db); set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in .env to load
-// into Turso instead. Creates the schema if needed and upserts by CVR number, so it is safe to re-run.
+// into Turso instead. Creates the schema if needed and only writes companies that are new or changed,
+// so an interrupted import can be resumed by running it again (`--full` rewrites everything).
 // Coordinates come from the geocoder cache (data/geo/postcodes.json, see `npm run geo:postcodes`).
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -83,17 +84,63 @@ async function flush(rows: Value[][], words: [string, string][]) {
   for (let attempt = 1; ; attempt++) {
     try { await db.batch(stmts, 'write'); return }
     catch (err) {
-      if (!remote || attempt >= 4) throw err
+      if (!remote || attempt >= 6) throw err
       console.warn(`  Retrying a batch after: ${(err as Error).message}`)
       await new Promise(r => setTimeout(r, 1000 * 2 ** attempt))
     }
   }
 }
 
-const BATCH = remote ? 1000 : 5000
+// Resume and refresh: only write companies that are new or whose data changed. Turso's free plan
+// limits writes, so an interrupted import can simply be started again, and a monthly refresh only
+// writes what CVR changed. `--full` rewrites everything.
+const INT_COLS = new Set(['employees', 'ad_protected', 'municipality_code', 'cell', 'sig'])
+const REAL_COLS = new Set(['lat', 'lon'])
+/** Same fingerprint for a row we are about to write and the same row read back from the database. */
+function fingerprint(values: unknown[]): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  const text = JSON.stringify(values.map((v, i) => {
+    if (v == null) return null
+    const col = COLUMNS[i]
+    return INT_COLS.has(col) || REAL_COLS.has(col) ? Number(v) : String(v)
+  }))
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 16777619)
+    h2 = Math.imul(h2 ^ c, 2246822519)
+  }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)
+}
+
+const existing = new Map<string, string>()
+if (!process.argv.includes('--full')) {
+  const t0 = Date.now()
+  let after = ''
+  for (;;) {
+    const page = (await db.execute({ sql: `select ${COLUMNS.join(',')} from companies where cvr > ? order by cvr limit 10000`, args: [after] })).rows
+    if (!page.length) break
+    for (const r of page) existing.set(String(r.cvr), fingerprint(COLUMNS.map(c => r[c])))
+    after = String(page[page.length - 1].cvr)
+    if (existing.size % 100000 === 0) console.log(`  Checked ${existing.size.toLocaleString('da-DK')} companies already in the database…`)
+  }
+  if (existing.size) console.log(`  ${existing.size.toLocaleString('da-DK')} companies already in the database (${Math.round((Date.now() - t0) / 1000)}s); only new or changed ones are written.`)
+}
+
+const BATCH = remote ? 2000 : 5000
+const PARALLEL = remote ? 4 : 1 // overlap network round trips to Turso
+const inFlight = new Set<Promise<void>>()
+async function queue(rows: Value[][], words: [string, string][]) {
+  const p = flush(rows, words).finally(() => inFlight.delete(p))
+  inFlight.add(p)
+  if (inFlight.size >= PARALLEL) await Promise.race(inFlight)
+}
+
 let rows: Value[][] = []
 let words: [string, string][] = []
 let n = 0
+let written = 0
+let unchanged = 0
 let noGeo = 0
 let skipped = 0
 const started = Date.now()
@@ -103,17 +150,20 @@ for await (const line of createInterface({ input: createReadStream(INPUT), crlfD
   if (!isDanishPostcode(r.zip)) { skipped++; continue }
   const row = toRow(r)
   if (row[LAT] === null) noGeo++
+  n++
+  if (n % 50000 === 0) console.log(`  ${n.toLocaleString('da-DK')} read, ${written.toLocaleString('da-DK')} written (${Math.round((Date.now() - started) / 1000)}s)`)
+  if (existing.get(String(r.cvr)) === fingerprint(row)) { unchanged++; continue }
   rows.push(row)
   for (const w of nameWords(r.name)) words.push([w, r.cvr])
-  n++
+  written++
   if (rows.length === BATCH) {
-    await flush(rows, words)
+    await queue(rows, words)
     rows = []
     words = []
-    if (n % 50000 === 0) console.log(`  ${n.toLocaleString('da-DK')} rows (${Math.round((Date.now() - started) / 1000)}s)`)
   }
 }
-await flush(rows, words)
+await queue(rows, words)
+await Promise.all(inFlight)
 
 // Rebuild the small pre-counted tables that the API reads instead of the big one.
 console.log('  Counting search facets…')
@@ -170,6 +220,6 @@ await db.execute('analyze')
 const { rows: [{ total }] } = await db.execute('select count(*) as total from companies')
 db.close()
 
-console.log(`✓ Imported ${n.toLocaleString('da-DK')} companies in ${Math.round((Date.now() - started) / 1000)}s; the table now has ${Number(total).toLocaleString('da-DK')}.`)
+console.log(`✓ Imported ${n.toLocaleString('da-DK')} companies in ${Math.round((Date.now() - started) / 1000)}s: ${written.toLocaleString('da-DK')} new or changed, ${unchanged.toLocaleString('da-DK')} unchanged. The table now has ${Number(total).toLocaleString('da-DK')}.`)
 if (skipped) console.log(`  Skipped ${skipped.toLocaleString('da-DK')} companies outside Denmark (Greenland, Faroe Islands) or without a postcode.`)
 if (noGeo) console.log(`  ${noGeo} have no map position yet. Run \`npm run geo:postcodes\`, then import again.`)

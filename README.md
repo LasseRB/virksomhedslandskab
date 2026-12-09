@@ -121,7 +121,10 @@ Turso counts rows read, so the schema (`db/schema.sql`) and API are built to rea
 
 To load the data into Turso: put `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` and run
 `npm run db:import`. Loading the full register writes about 3 million rows (companies plus name words), about a third of the free
-plan's 10 million a month, so don't reload it into Turso more than about twice a month.
+plan's 10 million a month. Re-running the import only writes companies that are new or whose data
+changed (it first reads what's already there, about 900,000 rows read), so an interrupted import can
+simply be started again, and a monthly refresh only spends writes on what CVR changed. Add `-- --full`
+to rewrite everything.
 
 `API_DEBUG=1 npm run dev` logs how each map query walks the score levels.
 
