@@ -11,17 +11,17 @@
     "cvr:fetch": "node --env-file=.env scripts/cvr/fetch.mjs",
     "cvr:normalize": "node scripts/cvr/normalize.mjs",
     "geo:postcodes": "node scripts/geo/postcodes.mjs",
-    "db:import": "tsx --env-file=.env scripts/db/import.ts",
+    "db:import": "tsx --env-file-if-exists=.env scripts/db/import.ts",
     "data:refresh": "node scripts/refresh.mjs"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@lucide/vue": "^1.89.0",
     "@tailwindcss/vite": "^4.3.5",
     "@vueuse/core": "^14.4.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "maplibre-gl": "^6.21.0",
-    "pg": "^8.23.1",
     "reka-ui": "^2.12.0",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
@@ -30,7 +30,6 @@
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
     "@vitejs/plugin-vue": "^6.0.11",
     "@vue/tsconfig": "^0.9.1",
     "tsx": "^4.23.15",

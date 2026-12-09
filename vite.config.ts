@@ -28,9 +28,11 @@ function devApi(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  // Make server-side variables from .env (DATABASE_URL) available to the dev API.
+  // Make server-side variables from .env available to the dev API. Without a Turso URL the dev API
+  // reads the local file that `npm run db:import` writes.
   const env = loadEnv(mode, process.cwd(), '')
-  if (env.DATABASE_URL && !process.env.DATABASE_URL) process.env.DATABASE_URL = env.DATABASE_URL
+  for (const k of ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN']) if (env[k] && !process.env[k]) process.env[k] = env[k]
+  process.env.TURSO_DATABASE_URL ||= 'file:data/companies.db'
 
   return {
     plugins: [vue(), tailwindcss(), devApi()],

@@ -92,7 +92,7 @@ const typeShort = (code: string) => (code === 'Enkeltmandsvirksomhed' ? 'Enkeltm
     <div class="flex items-center justify-between text-sm font-semibold">
       Top prospects
       <small class="text-muted-foreground text-xs font-normal">
-        {{ result.total.toLocaleString('da-DK') }} in view of {{ result.datasetSize.toLocaleString('da-DK') }}{{ provider.label === 'Sample data' ? ' sample' : '' }} companies
+        {{ result.total.toLocaleString('da-DK') }}{{ result.totalIsMin ? '+' : '' }} in view of {{ result.datasetSize.toLocaleString('da-DK') }}{{ provider.label === 'Sample data' ? ' sample' : '' }} companies
       </small>
     </div>
 

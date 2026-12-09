@@ -9,3 +9,8 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# The database client loads a native module for local files; keep it out of the bundle so Netlify
+# ships it as a regular dependency. (The deployed function talks to Turso over HTTP.)
+[functions]
+  external_node_modules = ["@libsql/client", "libsql"]

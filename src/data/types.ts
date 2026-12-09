@@ -97,6 +97,8 @@ export interface ScoredCompany {
 export interface QueryResult {
   items: ScoredCompany[]
   total: number // matches before `limit`
+  /** True when `total` is a lower bound (the server stopped counting at the limit). */
+  totalIsMin?: boolean
   datasetSize: number
 }
 

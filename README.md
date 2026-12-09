@@ -4,7 +4,7 @@ A map of Danish companies that ranks them as prospects. You drag and zoom a map 
 CVR number, place, industry, branchekode (DB25) or company type, pick a scoring profile, and open a company
 card with its score, signals, contacts and website/LinkedIn checks.
 
-This is the first iteration (MVP). It shows **real CVR data** from a local Postgres database (see "Pulling real CVR data"),
+This is the first iteration (MVP). It shows **real CVR data** from a SQLite database, a local file or Turso (see "Pulling real CVR data"),
 or built-in sample data with `VITE_DATA_SOURCE=sample`.
 
 ## Run it
@@ -53,8 +53,8 @@ Profiles, shortlist and saved searches are stored in the browser's localStorage 
 | `src/composables/` | App state (profiles, shortlist, filters) and the query/result wiring |
 | `src/components/` | Map, search, list panel, company card, profile editor, shortlist, new companies |
 | `src/components/ui/` | shadcn-vue components |
-| `db/schema.sql` | Postgres schema for the real data |
-| `server/api.ts` | `/api` endpoints (query, company, suggest, recent) over Postgres |
+| `db/schema.sql` | SQLite/Turso schema for the real data |
+| `server/api.ts` | `/api` endpoints (query, company, suggest, recent) over SQLite/Turso |
 | `netlify/functions/api.ts` | Runs `server/api.ts` on Netlify |
 | `shared/dk.ts` | Kommune→region, legal forms, industry groups, hovedafdelinger |
 | `scripts/` | CVR fetch/normalize, postcode geocoding, database import |
@@ -87,7 +87,8 @@ Your CVR login goes in `.env`, which is gitignored. It is only read by the scrip
    ```bash
    npm run geo:postcodes
    ```
-6. Load them into the database (`DATABASE_URL` in `.env`, local Postgres.app by default). Safe to re-run:
+6. Load them into the database (the local file `data/companies.db`, or Turso when `TURSO_DATABASE_URL` is set
+   in `.env`). Takes about 2 minutes locally. Safe to re-run:
    ```bash
    npm run db:import
    ```
@@ -103,15 +104,26 @@ since the map and the postcode lookup cover Denmark only.
 Everything under `data/` stays on your machine (gitignored). The CVR connection lives in one module,
 `scripts/cvr/client.mjs`, so a move to Datafordeler only changes that file.
 
-### Local database
+### Database
 
-The app uses the Postgres server from Postgres.app with a database called `virksomhedslandskab`. If it
-isn't running after a restart, open Postgres.app and press Start, or run:
-```bash
-/Applications/Postgres.app/Contents/Versions/18/bin/pg_ctl -D "$HOME/Library/Application Support/Postgres/var-18" start
-```
-The schema is in `db/schema.sql`; `db:import` applies it and refreshes the pre-counted search facets
-(`search_facets`) that the search box uses.
+The data lives in SQLite. Locally that's the file `data/companies.db` (about 530 MB, gitignored), so no
+database server is needed. In production it's [Turso](https://turso.tech), hosted SQLite, whose free plan
+(5 GB, 500 million rows read a month) fits the whole register.
+
+Turso counts rows read, so the schema (`db/schema.sql`) and API are built to read few rows:
+- A company's score depends only on its signals, which are packed into one number (`sig`). The API fetches
+  the highest score levels first and stops once it has 2,000 companies. A map move reads a few thousand
+  rows instead of every company in view.
+- Each company sits in a ~11 × 12 km grid square (`cell`), so zoomed-in views only read their own squares.
+- Search suggestions use small pre-counted tables (`search_facets`, `sig_list`, `cell_list`) and an index
+  of name words (`name_words`). Company search matches the start of any word in the name.
+- When the list is cut off at 2,000, the panel shows "2.000+" instead of an exact count.
+
+To load the data into Turso: put `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` and run
+`npm run db:import`. Loading the full register writes about 3 million rows (companies plus name words), about a third of the free
+plan's 10 million a month, so don't reload it into Turso more than about twice a month.
+
+`API_DEBUG=1 npm run dev` logs how each map query walks the score levels.
 
 ### Known gaps
 
@@ -123,9 +135,16 @@ The schema is in `db/schema.sql`; `db:import` applies it and refreshes the pre-c
 
 ## Deploy
 
-`netlify.toml` is ready (build `npm run build`, publish `dist`, SPA redirect) and `/api` runs as a Netlify
-Function. A deployed site needs a hosted Postgres (e.g. Supabase or Neon) with `DATABASE_URL` set in Netlify.
-Nothing has been deployed.
+`netlify.toml` is ready (build `npm run build`, publish `dist`, Node 24, SPA redirect) and `/api` runs as a
+Netlify Function. Environment variables on Netlify:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_DATA_SOURCE` | `api` for real data. Leave it out to run on the built-in sample companies. |
+| `TURSO_DATABASE_URL` | `libsql://<database>-<org>.turso.io` |
+| `TURSO_AUTH_TOKEN` | A database token from the Turso dashboard. |
+
+`VITE_DATA_SOURCE` is read at build time, so redeploy after changing it.
 
 ## Notes
 

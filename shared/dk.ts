@@ -106,3 +106,39 @@ export function isDanishPostcode(zip: string | number | null | undefined): boole
   const n = Number(zip)
   return Number.isInteger(n) && n >= 1000 && n <= 9999 && !(n >= 3900 && n <= 3999)
 }
+
+/** Bit per stored prospect signal, packed into the `sig` column. `fit` is computed per request. */
+export const SIGNAL_BITS = {
+  growth: 1, size: 2, age: 4, newly: 8, name: 16, legal: 32, locations: 64, moved: 128, noweb: 256, b2c: 512,
+} as const
+export type StoredSignal = keyof typeof SIGNAL_BITS
+
+/**
+ * Grid square of about 11 × 12 km (0.1° latitude × 0.2° longitude) covering Denmark, used to read
+ * only the companies near a map view. Returns null outside the grid.
+ */
+export const CELL = { lat0: 54.0, lat1: 58.0, lon0: 7.0, lon1: 16.0, dLat: 0.1, dLon: 0.2 }
+export function cellOf(lat: number | null | undefined, lon: number | null | undefined): number | null {
+  if (lat == null || lon == null) return null
+  if (lat < CELL.lat0 || lat >= CELL.lat1 || lon < CELL.lon0 || lon >= CELL.lon1) return null
+  return Math.floor((lat - CELL.lat0) / CELL.dLat) * 100 + Math.floor((lon - CELL.lon0) / CELL.dLon)
+}
+/** All grid squares touching a bounding box [west, south, east, north]. */
+export function cellsInBbox([w, s, e, n]: [number, number, number, number]): number[] {
+  const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b)
+  const r0 = Math.floor((clamp(s, CELL.lat0, CELL.lat1 - 1e-9) - CELL.lat0) / CELL.dLat)
+  const r1 = Math.floor((clamp(n, CELL.lat0, CELL.lat1 - 1e-9) - CELL.lat0) / CELL.dLat)
+  const c0 = Math.floor((clamp(w, CELL.lon0, CELL.lon1 - 1e-9) - CELL.lon0) / CELL.dLon)
+  const c1 = Math.floor((clamp(e, CELL.lon0, CELL.lon1 - 1e-9) - CELL.lon0) / CELL.dLon)
+  const out: number[] = []
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) out.push(r * 100 + c)
+  return out
+}
+
+const LEGAL_WORDS = new Set(['aps', 'as', 'is', 'ks', 'ps', 'ivs', 'smba', 'amba', 'fmba', 'iværksætterselskab'])
+/** Lower-cased words of a company name for prefix search (legal-form suffixes and 1-letter bits left out). */
+export function nameWords(name: string | null | undefined): string[] {
+  if (!name) return []
+  const words = name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 2 && !LEGAL_WORDS.has(w))
+  return [...new Set(words)].slice(0, 8)
+}
