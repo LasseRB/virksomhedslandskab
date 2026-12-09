@@ -1,0 +1,188 @@
+<script setup lang="ts">
+import { BookmarkCheckIcon, BookmarkPlusIcon, ExternalLinkIcon, ShieldAlertIcon, XIcon } from '@lucide/vue'
+import { computed } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useAppState } from '@/composables/useAppState'
+import { initials, scoreTone, shortName, useCompanies } from '@/composables/useCompanies'
+import { SIGNALS } from '@/data/reference'
+import { companyAgeYears } from '@/data/sample'
+
+const { selectedCvr, activeProfile, shortlist, toggleShortlist } = useAppState()
+const { selectedCompany: c, selectedScore: score, selectedRank: rank, result } = useCompanies()
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const TONE_TEXT = { strong: 'text-strong', possible: 'text-possible', low: 'text-low' }
+
+const growth = computed(() => {
+  const h = c.value?.employeeHistory
+  if (!h) return null
+  const prev = h[h.length - 2].count
+  return prev ? Math.round((h[h.length - 1].count / prev - 1) * 100) : null
+})
+const age = computed(() => (c.value ? companyAgeYears(c.value) : 0))
+const founded = computed(() => {
+  if (!c.value) return ''
+  const [y, m] = c.value.foundedOn.split('-')
+  return `${MONTHS[Number(m) - 1]} ${y}`
+})
+const maxEmp = computed(() => Math.max(1, ...(c.value?.employeeHistory.map(h => h.count) ?? [1])))
+const usedSignals = computed(() => SIGNALS.filter(s => activeProfile.value.weights[s.key]))
+const saved = computed(() => !!(c.value && shortlist.value[c.value.cvr]))
+const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
+</script>
+
+<template>
+  <div
+    v-if="c"
+    class="bg-panel absolute right-3.5 bottom-3.5 z-10 flex w-[560px] max-w-[calc(100%-28px)] flex-col gap-3.5 rounded-2xl border px-4.5 py-4 shadow-lg backdrop-blur max-md:left-3.5 max-md:w-auto"
+    aria-live="polite"
+  >
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-base font-semibold">{{ c.name }}</h2>
+        <p class="text-muted-foreground mt-0.5 text-xs">
+          CVR {{ c.cvr }} · {{ c.legalForm.name }} · {{ c.street }}, {{ c.zip }} {{ c.city }} · {{ c.industryGroup }}
+        </p>
+        <p class="text-muted-foreground mt-0.5 text-xs">
+          Branchekode
+          <a :href="`https://erst.virk.dk/branchekode/stamside/linkKode/${c.industryDb25}`" target="_blank" rel="noopener" class="underline-offset-2 hover:underline">{{ c.industryDb25 }} {{ c.industryName }}</a>
+          · hovedafdeling {{ c.industrySection }}
+        </p>
+        <p v-if="c.previousName" class="text-muted-foreground mt-0.5 text-xs">Formerly {{ c.previousName }}</p>
+        <p v-if="c.adProtected" class="text-sel mt-1 flex items-center gap-1 text-xs font-medium">
+          <ShieldAlertIcon class="size-3.5" /> Advertising-protected (reklamebeskyttet): no direct marketing
+        </p>
+      </div>
+      <div class="flex shrink-0 gap-1.5">
+        <Button
+          variant="outline" size="sm" :disabled="c.adProtected && !saved"
+          :class="saved && 'bg-strong-bg border-strong-line text-strong'"
+          :aria-pressed="saved"
+          @click="toggleShortlist(c.cvr)"
+        >
+          <BookmarkCheckIcon v-if="saved" /><BookmarkPlusIcon v-else />
+          {{ saved ? 'On shortlist' : 'Add to shortlist' }}
+        </Button>
+        <Button variant="outline" size="sm" as="a" :href="`https://datacvr.virk.dk/enhed/virksomhed/${c.cvr}`" target="_blank" rel="noopener">
+          CVR <ExternalLinkIcon />
+        </Button>
+        <Button variant="outline" size="icon-sm" aria-label="Close" @click="selectedCvr = null">
+          <XIcon />
+        </Button>
+      </div>
+    </div>
+
+    <Tabs default-value="overview" class="gap-3">
+      <TabsList>
+        <TabsTrigger value="overview">Overview</TabsTrigger>
+        <TabsTrigger value="contacts">Contacts ({{ c.contacts.length }})</TabsTrigger>
+        <TabsTrigger value="web">Website and LinkedIn</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="overview" class="flex flex-col gap-3.5">
+        <div class="grid grid-cols-4 gap-3 max-md:grid-cols-2">
+          <div class="flex flex-col gap-0.5">
+            <small class="text-muted-foreground text-[11px]">{{ activeProfile.name }} score</small>
+            <strong class="text-[22px] leading-tight tracking-tight" :class="TONE_TEXT[scoreTone(score)]">{{ score }}</strong>
+            <em class="text-muted-foreground text-[11px] not-italic">{{ rank ? `Rank ${rank} of ${result.total}` : 'Outside current filters' }}</em>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <small class="text-muted-foreground text-[11px]">Employees</small>
+            <strong class="text-[22px] leading-tight tracking-tight">{{ c.employees }}</strong>
+            <em class="text-[11px] not-italic" :class="growth === null || growth >= 0 ? 'text-strong' : 'text-sel'">
+              {{ growth === null ? 'New this year' : `${growth >= 0 ? '↗' : '↘'} ${Math.abs(growth)}% in 12 months` }}
+            </em>
+          </div>
+          <div class="flex flex-col gap-0.5">
+            <small class="text-muted-foreground text-[11px]">Company age</small>
+            <strong class="text-[22px] leading-tight tracking-tight">{{ age < 1 ? '< 1 yr' : `${Math.floor(age)} yrs` }}</strong>
+            <em class="text-muted-foreground text-[11px] not-italic">Founded {{ founded }}</em>
+          </div>
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <small class="text-muted-foreground text-[11px]">Website</small>
+            <strong class="text-[22px] leading-tight tracking-tight">{{ c.website ? 'Yes' : 'None' }}</strong>
+            <em class="truncate text-[11px] not-italic" :class="c.website ? 'text-muted-foreground' : 'text-sel'">
+              {{ c.website ? `${c.website} · ${c.websiteSource}` : 'None found' }}
+            </em>
+          </div>
+        </div>
+
+        <div class="flex items-end gap-3">
+          <div class="flex flex-col gap-1">
+            <small class="text-muted-foreground text-[11px]">Employees over time</small>
+            <div class="flex h-10 items-end gap-1" role="img" :aria-label="c.employeeHistory.map(h => `${h.year}: ${h.count}`).join(', ')">
+              <div v-for="h in c.employeeHistory" :key="h.year" class="flex flex-col items-center gap-0.5">
+                <div class="bg-strong/70 w-6 rounded-sm" :style="{ height: `${Math.max(2, (h.count / maxEmp) * 30)}px` }" :title="`${h.year}: ${h.count}`" />
+                <span class="text-muted-foreground text-[9px] tabular-nums">{{ String(h.year).slice(2) }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-1 flex-wrap gap-1.5">
+            <span
+              v-for="s in usedSignals" :key="s.key" :title="s.help"
+              class="rounded-full border px-2.5 py-0.5 text-[11px]"
+              :class="c.signals[s.key] ? 'bg-strong-bg border-strong-line text-strong' : 'text-muted-foreground'"
+            >
+              {{ c.signals[s.key] ? '✓ ' : '' }}{{ s.label }} · {{ activeProfile.weights[s.key] }}
+            </span>
+          </div>
+        </div>
+      </TabsContent>
+
+      <TabsContent value="contacts" class="flex flex-col gap-2.5">
+        <div class="flex flex-col overflow-hidden rounded-xl border">
+          <div v-for="p in c.contacts" :key="p.name + p.role" class="flex items-center gap-2.5 border-b px-3 py-2 last:border-b-0">
+            <span class="bg-muted grid size-7.5 shrink-0 place-items-center rounded-full border text-[11px] font-semibold">{{ initials(p.name) }}</span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <b class="truncate text-[13px] font-semibold">{{ p.name }}</b>
+              <small class="text-muted-foreground truncate text-[11.5px]">{{ p.role }}</small>
+            </span>
+            <span class="text-muted-foreground rounded-full border px-2 py-0.5 text-[11px] whitespace-nowrap">{{ p.source === 'CVR' ? 'CVR, management' : 'Company website' }}</span>
+            <a
+              class="text-xs font-medium whitespace-nowrap text-[#0a66c2] dark:text-[#70b5f9]" target="_blank" rel="noopener"
+              :href="li(`people/?keywords=${encodeURIComponent(`${p.name} ${shortName(c.name)}`)}`)"
+            >LinkedIn ↗</a>
+          </div>
+        </div>
+        <p class="text-muted-foreground text-[11.5px]">
+          <template v-if="c.legalForm.code === 'Enkeltmandsvirksomhed'">Sole proprietorship: the owner is a private person, so GDPR applies. Keep only what you need. </template>
+          Names come from CVR management and the company's own website. LinkedIn links open a search on LinkedIn; nothing is scraped. Sample names.
+        </p>
+      </TabsContent>
+
+      <TabsContent value="web" class="flex flex-col gap-2.5">
+        <div class="grid grid-cols-[22px_1fr_auto] items-center gap-x-2 gap-y-1 text-[13px]">
+          <span :class="c.website ? 'text-strong' : 'text-sel'">{{ c.website ? '✓' : '!' }}</span>
+          <span>Website</span>
+          <em class="text-muted-foreground text-xs not-italic">
+            <a v-if="c.website" :href="`https://${c.website}`" target="_blank" rel="noopener" class="hover:underline">{{ c.website }}</a>
+            {{ c.website ? (c.websiteSource === 'CVR' ? ' · registered in CVR' : ' · found by domain check') : 'none in CVR or by domain check' }}
+          </em>
+          <span :class="c.linkedin ? 'text-strong' : 'text-sel'">{{ c.linkedin ? '✓' : '!' }}</span>
+          <span>LinkedIn company page</span>
+          <em class="text-muted-foreground text-xs not-italic">{{ c.linkedin ? `found · ${c.linkedin.followers} followers` : 'no page found' }}</em>
+          <template v-if="c.linkedin">
+            <span :class="c.linkedin.rangeMatchesCvr ? 'text-strong' : 'text-sel'">{{ c.linkedin.rangeMatchesCvr ? '✓' : '!' }}</span>
+            <span>Employees on LinkedIn</span>
+            <em class="text-muted-foreground text-xs not-italic">{{ c.linkedin.employeeRange }} · CVR says {{ c.employees }}{{ c.linkedin.rangeMatchesCvr ? '' : ' (check which is current)' }}</em>
+            <span :class="!c.website ? 'text-muted-foreground' : c.linkedin.websiteMatches ? 'text-strong' : 'text-sel'">{{ !c.website ? '–' : c.linkedin.websiteMatches ? '✓' : '!' }}</span>
+            <span>Website on LinkedIn</span>
+            <em class="text-muted-foreground text-xs not-italic">{{ !c.website ? 'no website to compare' : c.linkedin.websiteMatches ? 'matches' : `differs from ${c.website}` }}</em>
+            <span :class="c.linkedin.monthsSinceLastPost < 6 ? 'text-strong' : 'text-sel'">{{ c.linkedin.monthsSinceLastPost < 6 ? '✓' : '!' }}</span>
+            <span>Last LinkedIn post</span>
+            <em class="text-muted-foreground text-xs not-italic">{{ c.linkedin.monthsSinceLastPost === 0 ? 'this month' : `${c.linkedin.monthsSinceLastPost} months ago` }}</em>
+          </template>
+        </div>
+        <div>
+          <Button variant="outline" size="sm" as="a" target="_blank" rel="noopener" :href="li(`companies/?keywords=${encodeURIComponent(shortName(c.name))}`)">
+            Find on LinkedIn <ExternalLinkIcon />
+          </Button>
+        </div>
+        <p class="text-muted-foreground text-[11.5px]">
+          The real app will check the website automatically and match the LinkedIn page by name, address and domain. Sample data.
+        </p>
+      </TabsContent>
+    </Tabs>
+  </div>
+</template>
