@@ -53,6 +53,35 @@ Profiles, shortlist and saved searches are stored in the browser's localStorage 
 | `src/components/ui/` | shadcn-vue components |
 | `supabase/schema.sql` | Draft Postgres/PostGIS schema for the real data |
 
+## Pulling real CVR data
+
+Your CVR login goes in `.env`, which is gitignored. It is only read by the scripts below and never reaches the browser.
+
+1. Open `.env` (already created from `.env.example`) and fill in `CVR_USER` and `CVR_PASSWORD`.
+2. Check the login. This also saves one full record to `data/cvr/sample-record.json`:
+   ```bash
+   npm run cvr:check
+   ```
+3. Do a small test fetch, for example 500 companies in København (kommune 101):
+   ```bash
+   npm run cvr:fetch -- --kommune 101 --limit 500
+   ```
+   Leave out the options to copy the whole register. That takes a while and a few GB, and it can be
+   restricted with repeated `--kommune` codes (751 Aarhus, 461 Odense, 851 Aalborg).
+4. Turn the raw records into flat company rows with signals:
+   ```bash
+   npm run cvr:normalize
+   ```
+   This writes `data/cvr/companies.ndjson`, keeping only active companies (`--include-inactive` keeps them all).
+   It also prints how many rows are missing a name, address, industry, founding date or employee count. After
+   the first real run, high numbers there mean a CVR field name needs adjusting in `scripts/cvr/normalize.mjs`.
+
+Everything under `data/` stays on your machine (gitignored). The CVR connection lives in one module,
+`scripts/cvr/client.mjs`, so a move to Datafordeler only changes that file.
+
+Still to build: geocoding (CVR addresses have no coordinates; the plan joins them to DAR address points),
+loading the rows into Supabase, and a `SupabaseProvider` so the app shows them.
+
 ## Swapping in real CVR data
 
 The UI only talks to `CompanyProvider` (`query`, `getCompany`, `suggest`, `recent`). To go live:
