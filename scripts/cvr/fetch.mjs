@@ -6,6 +6,8 @@
 //   --limit 500         Stop after this many records (good for a first test run).
 //   --out FILE          Output file (default data/cvr/virksomhed-<date>.ndjson.gz).
 //   --all-fields        Keep the whole CVR record instead of only the fields the app uses.
+//   --include-inactive  Also fetch dissolved/bankrupt companies (default: only status Normal or Aktiv).
+//                       Most of the register is closed companies, so this makes the download ~3x bigger.
 //
 // The output stays on your machine under data/ (gitignored). Run `npm run cvr:normalize` next.
 import { createWriteStream } from 'node:fs'
@@ -21,15 +23,28 @@ const { values: args } = parseArgs({
     'limit': { type: 'string' },
     'out': { type: 'string' },
     'all-fields': { type: 'boolean', default: false },
+    'include-inactive': { type: 'boolean', default: false },
   },
 })
 
 requireCredentials()
 
 const V = 'Vrvirksomhed'
-const query = args.kommune?.length
-  ? { terms: { [`${V}.virksomhedMetadata.nyesteBeliggenhedsadresse.kommune.kommuneKode`]: args.kommune.map(Number) } }
-  : { match_all: {} }
+// sammensatStatus is an analysed text field, so match (not term) on it. Active companies are
+// "Normal" (most companies) or "Aktiv" (mainly sole proprietorships).
+const filters = []
+if (!args['include-inactive']) {
+  filters.push({
+    bool: {
+      should: ['Normal', 'Aktiv'].map(s => ({ match: { [`${V}.virksomhedMetadata.sammensatStatus`]: s } })),
+      minimum_should_match: 1,
+    },
+  })
+}
+if (args.kommune?.length) {
+  filters.push({ terms: { [`${V}.virksomhedMetadata.nyesteBeliggenhedsadresse.kommune.kommuneKode`]: args.kommune.map(Number) } })
+}
+const query = filters.length ? { bool: { filter: filters } } : { match_all: {} }
 
 // Only the parts of the record the app and the signals need. Keeps the download much smaller.
 const SOURCE = [

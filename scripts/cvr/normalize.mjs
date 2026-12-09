@@ -55,6 +55,7 @@ function employees(v) {
   }
   const stamp = x => (x ? `${x.aar ?? 0}-${String(x.maaned ?? (x.kvartal ? x.kvartal * 3 : 12)).padStart(2, '0')}` : '')
   const candidates = [
+    { x: m.nyesteErstMaanedsbeskaeftigelse, period: 'month' },
     { x: m.nyesteMaanedsbeskaeftigelse, period: 'month' },
     { x: m.nyesteKvartalsbeskaeftigelse, period: 'quarter' },
     { x: m.nyesteAarsbeskaeftigelse, period: 'year' },
