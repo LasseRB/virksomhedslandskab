@@ -77,6 +77,8 @@ export interface Filter {
 export interface CompanyQuery {
   filters: Filter[]
   employeeBands: string[]
+  /** Gross profit bands (GROSS_PROFIT_BANDS); only the static map data supports it. */
+  profitBands?: string[]
   regions: string[]
   ageBands: string[]
   presence: string[]

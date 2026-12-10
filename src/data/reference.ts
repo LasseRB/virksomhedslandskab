@@ -173,6 +173,10 @@ export const PLACES: Place[] = [
 export const EMPLOYEE_BANDS: [string, number, number][] = [
   ['1–4', 1, 4], ['5–9', 5, 9], ['10–49', 10, 49], ['50–249', 50, 249], ['250+', 250, Infinity],
 ]
+/** Gross profit (bruttofortjeneste) bands in thousands of DKK. */
+export const GROSS_PROFIT_BANDS: [string, number, number][] = [
+  ['Under 1 mio. kr.', -Infinity, 999], ['1–5 mio. kr.', 1000, 4999], ['5–20 mio. kr.', 5000, 19999], ['20 mio. kr.+', 20000, Infinity],
+]
 export const AGE_BANDS: [string, number, number][] = [
   ['Under 1 year', 0, 1], ['1–4 years', 1, 5], ['5–10 years', 5, 11], ['10+ years', 11, Infinity],
 ]
