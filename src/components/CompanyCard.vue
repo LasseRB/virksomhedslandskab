@@ -68,6 +68,9 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         <Button variant="outline" size="sm" as="a" :href="`https://datacvr.virk.dk/enhed/virksomhed/${c.cvr}`" target="_blank" rel="noopener">
           CVR <ExternalLinkIcon />
         </Button>
+        <Button variant="outline" size="sm" as="a" :href="`https://www.proff.dk/regnskab/-/-/-/${c.cvr}`" target="_blank" rel="noopener" title="Accounts and key figures on proff.dk">
+          Regnskab <ExternalLinkIcon />
+        </Button>
         <Button variant="outline" size="icon-sm" aria-label="Close" @click="selectedCvr = null">
           <XIcon />
         </Button>
