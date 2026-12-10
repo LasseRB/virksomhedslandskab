@@ -26,3 +26,14 @@
   for = "/map/meta.json"
   [headers.values]
     Cache-Control = "public, max-age=300, must-revalidate"
+
+# Annual report figures (npm run accounts:export), same scheme as the map data.
+[[headers]]
+  for = "/accounts/v/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/accounts/meta.json"
+  [headers.values]
+    Cache-Control = "public, max-age=300, must-revalidate"
