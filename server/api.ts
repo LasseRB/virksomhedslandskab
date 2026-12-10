@@ -121,18 +121,34 @@ function rowToCompany(r: any, liked: string[]): Company {
 
 // --- Small cached lookups ----------------------------------------------------
 
-type Facet = { kind: string, value: string, label: string, digits: string | null, n: number }
+export type Facet = {
+  kind: string, value: string, label: string, key: string, digits: string | null, muni: string | null,
+  region: string | null, lat: number | null, lon: number | null, zips: string | null, n: number
+}
+export type Summary = { facets: Facet[], sigs: [number, number][], cells: [number, number][] }
+
+// The small pre-counted tables (~2,000 rows in all) are read once per function instance and kept in
+// memory, so search suggestions and query planning cost no database reads. If they are empty, e.g.
+// because an import stopped before building them, the copy bundled with the app (server/summary.json,
+// written by `npm run db:import`) is used instead.
 let facetCache: { at: number, facets: Facet[], sigs: number[], sigCounts: Map<number, number>, cellCounts: Map<number, number> } | undefined
 async function lookups() {
-  if (facetCache && Date.now() - facetCache.at < 10 * 60_000) return facetCache
-  const [facets, sigs, cells] = await Promise.all([
-    select(`select kind, value, label, digits, n from search_facets where kind in ('type', 'code', 'section', 'city', 'kommune', 'group', 'band', 'age')`),
-    select('select sig, n from sig_list'),
-    select('select cell, n from cell_list'),
+  if (facetCache && Date.now() - facetCache.at < 30 * 60_000) return facetCache
+  let [facets, sigs, cells] = await Promise.all([
+    select('select kind, value, label, key, digits, muni, region, lat, lon, zips, n from search_facets order by n desc'),
+    select('select sig, n from sig_list').then(rs => rs.map(r => [Number(r.sig), Number(r.n)] as [number, number])),
+    select('select cell, n from cell_list').then(rs => rs.map(r => [Number(r.cell), Number(r.n)] as [number, number])),
   ])
+  if (!facets.length || !sigs.length || !cells.length) {
+    const bundled = (await import('./summary.json')).default as unknown as Summary
+    console.warn('[api] Summary tables are empty; using the bundled server/summary.json. Run `npm run db:import` to rebuild them.')
+    facets = facets.length ? facets : [...bundled.facets].sort((x, y) => y.n - x.n)
+    sigs = sigs.length ? sigs : bundled.sigs
+    cells = cells.length ? cells : bundled.cells
+  }
   facetCache = {
-    at: Date.now(), facets, sigs: sigs.map(r => Number(r.sig)), sigCounts: new Map(sigs.map(r => [Number(r.sig), Number(r.n)])),
-    cellCounts: new Map(cells.map(r => [Number(r.cell), Number(r.n)])),
+    at: Date.now(), facets: facets.map(f => ({ ...f, n: Number(f.n) })), sigs: sigs.map(([s]) => s),
+    sigCounts: new Map(sigs), cellCounts: new Map(cells),
   }
   return facetCache
 }
@@ -347,11 +363,12 @@ async function suggest(text: string): Promise<Suggestion[]> {
   const words = nameWords(raw)
   const longest = [...words].sort((a, b) => b.length - a.length)[0]
 
-  // Facets come from the small search_facets table; companies via the name_words index.
-  const [facetRows, byName, byCvr] = await Promise.all([
-    select(`select kind, value, label, digits, muni, region, lat, lon, n from search_facets
-            where key like :like ${isCode ? `or (kind = 'code' and digits like :dp)` : ''} ${isZip ? `or (kind = 'city' and zips like :zp)` : ''}
-            order by n desc`, { like: `%${key}%`, ...(isCode ? { dp: `${digits}%` } : {}), ...(isZip ? { zp: `% ${digits}%` } : {}) }),
+  // Facets are matched in memory; companies via the name_words index.
+  const { facets } = await lookups()
+  const facetRows = facets.filter(f => f.key.includes(key)
+    || (isCode && f.kind === 'code' && (f.digits ?? '').startsWith(digits))
+    || (isZip && f.kind === 'city' && (f.zips ?? '').includes(` ${digits}`)))
+  const [byName, byCvr] = await Promise.all([
     longest
       ? select(`select c.cvr, c.name, c.city, c.employees
                 from (select cvr from name_words where word >= :a and word < :b limit 500) w join companies c on c.cvr = w.cvr`,

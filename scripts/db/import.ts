@@ -4,7 +4,7 @@
 // so an interrupted import can be resumed by running it again (`--full` rewrites everything).
 // Coordinates come from the geocoder cache (data/geo/postcodes.json, see `npm run geo:postcodes`).
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { createClient, type InStatement } from '@libsql/client'
 import {
@@ -210,12 +210,34 @@ for (let i = 0; i < facets.length; i += 200) {
     args: chunk.flat(),
   })
 }
+const cellRows = (await agg('select cell, count(*) n from companies where cell is not null group by cell')).map(r => [Number(r.cell), Number(r.n)])
+const sigRows = (await agg('select sig, count(*) n from companies group by sig')).map(r => [Number(r.sig), Number(r.n)])
 stmts.push({ sql: 'delete from cell_list', args: [] })
-stmts.push({ sql: 'insert into cell_list (cell, n) select cell, count(*) from companies where cell is not null group by cell', args: [] })
+for (let i = 0; i < cellRows.length; i += 400) {
+  const chunk = cellRows.slice(i, i + 400)
+  stmts.push({ sql: `insert into cell_list (cell, n) values ${chunk.map(() => '(?,?)').join(',')}`, args: chunk.flat() })
+}
 stmts.push({ sql: 'delete from sig_list', args: [] })
-stmts.push({ sql: 'insert into sig_list (sig, n) select sig, count(*) from companies group by sig', args: [] })
-await db.batch(stmts, 'write')
-await db.execute('analyze')
+for (let i = 0; i < sigRows.length; i += 400) {
+  const chunk = sigRows.slice(i, i + 400)
+  stmts.push({ sql: `insert into sig_list (sig, n) values ${chunk.map(() => '(?,?)').join(',')}`, args: chunk.flat() })
+}
+
+// Also keep a copy in the repo, which the API falls back to if the tables can't be written
+// (e.g. when Turso's monthly write limit is reached). Commit it after an import.
+const FACET_KEYS = ['kind', 'value', 'label', 'key', 'digits', 'muni', 'region', 'lat', 'lon', 'zips', 'n']
+await writeFile('server/summary.json', JSON.stringify({
+  facets: facets.map(f => Object.fromEntries(FACET_KEYS.map((k, i) => [k, f[i]]))),
+  sigs: sigRows,
+  cells: cellRows,
+}))
+console.log('  Wrote server/summary.json (commit it so the deployed API has a fallback).')
+
+try { await db.batch(stmts, 'write') }
+catch (err) {
+  console.warn(`  Could not write the summary tables (${(err as Error).message}). The API will use server/summary.json.`)
+}
+await db.execute('analyze').catch(() => {})
 
 const { rows: [{ total }] } = await db.execute('select count(*) as total from companies')
 db.close()
