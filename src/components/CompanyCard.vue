@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { BookmarkCheckIcon, BookmarkPlusIcon, ExternalLinkIcon, ShieldAlertIcon, XIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppState } from '@/composables/useAppState'
 import { initials, scoreTone, shortName, useCompanies } from '@/composables/useCompanies'
+import { getAccounts, type Accounts } from '@/data/accounts'
 import { SIGNALS } from '@/data/reference'
 import { companyAgeYears } from '@/data/sample'
 
@@ -29,6 +30,52 @@ const founded = computed(() => {
 const maxEmp = computed(() => Math.max(1, ...(c.value?.employeeHistory.map(h => h.count) ?? [1])))
 const usedSignals = computed(() => SIGNALS.filter(s => activeProfile.value.weights[s.key]))
 const saved = computed(() => !!(c.value && shortlist.value[c.value.cvr]))
+
+// Key figures from the latest annual report (Erhvervsstyrelsen), loaded when the card opens.
+const accounts = ref<Accounts | null>(null)
+const accountsFor = ref<string>() // CVR the lookup finished for, so "none" doesn't flash while loading
+watch(() => c.value?.cvr, async (cvr) => {
+  accounts.value = null
+  if (!cvr) return
+  const a = await getAccounts(cvr).catch(() => null)
+  if (c.value?.cvr !== cvr) return
+  accounts.value = a
+  accountsFor.value = cvr
+}, { immediate: true })
+const accountsPeriod = computed(() => {
+  const a = accounts.value
+  if (!a) return ''
+  const [sy, sm] = a.start.split('-')
+  const [ey, em] = a.end.split('-')
+  return sy === ey ? `${MONTHS[Number(sm) - 1]}–${MONTHS[Number(em) - 1]} ${ey}` : `${MONTHS[Number(sm) - 1]} ${sy}–${MONTHS[Number(em) - 1]} ${ey}`
+})
+/** Legal forms that must file annual reports, so a missing one is worth pointing out. */
+const FILES_ACCOUNTS = new Set(['APS', 'A/S', 'IVS', 'P/S', 'ApS'])
+const FIGURE_ROWS = [
+  { key: 'revenue', label: 'Revenue', help: 'Omsætning. Most small companies leave it out and only report gross profit.' },
+  { key: 'grossProfit', label: 'Gross profit', help: 'Bruttofortjeneste: revenue minus direct costs.' },
+  { key: 'operatingProfit', label: 'Operating profit', help: 'Resultat af primær drift (EBIT).' },
+  { key: 'profit', label: 'Profit for the year', help: 'Årets resultat.' },
+  { key: 'equity', label: 'Equity', help: 'Egenkapital at the end of the year.' },
+  { key: 'employees', label: 'Avg. employees', help: 'Gennemsnitligt antal ansatte, from the annual report.' },
+] as const
+const figureCells = computed(() => {
+  const a = accounts.value
+  if (!a) return []
+  return FIGURE_ROWS.filter(r => a.cur[r.key] != null).map((r) => {
+    const v = a.cur[r.key]!
+    const p = a.prev?.[r.key]
+    const change = p != null && p > 0 && v >= 0 && r.key !== 'equity' ? Math.round((v / p - 1) * 100) : null
+    return { ...r, text: r.key === 'employees' ? String(v) : money(v, a.currency), negative: v < 0, change }
+  })
+})
+/** Amounts arrive in thousands. */
+function money(k: number, currency: string) {
+  const unit = currency === 'DKK' ? 'kr.' : currency
+  if (Math.abs(k) >= 1000) return `${(k / 1000).toLocaleString('da-DK', { maximumFractionDigits: Math.abs(k) >= 100_000 ? 0 : 1 })} mio. ${unit}`
+  return `${k.toLocaleString('da-DK')} t. ${unit}`
+}
+
 const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
 </script>
 
@@ -38,24 +85,30 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
     class="bg-panel absolute right-3.5 bottom-3.5 z-10 flex w-[560px] max-w-[calc(100%-28px)] flex-col gap-3.5 rounded-2xl border px-4.5 py-4 shadow-lg backdrop-blur max-md:left-3.5 max-md:w-auto"
     aria-live="polite"
   >
-    <div class="flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h2 class="text-base font-semibold">{{ c.name }}</h2>
-        <p class="text-muted-foreground mt-0.5 text-xs">
-          CVR {{ c.cvr }} · {{ c.legalForm.name }} · {{ c.street }}, {{ c.zip }} {{ c.city }} · {{ c.industryGroup }}
+    <div class="flex flex-col gap-2.5">
+      <div class="flex items-start justify-between gap-3">
+        <h2 class="min-w-0 text-base leading-snug font-semibold">{{ c.name }}</h2>
+        <Button variant="outline" size="icon-sm" class="-mt-0.5 shrink-0" aria-label="Close" @click="selectedCvr = null">
+          <XIcon />
+        </Button>
+      </div>
+      <div class="text-muted-foreground -mt-1.5 flex flex-col gap-0.5 text-xs">
+        <p>CVR {{ c.cvr }} · {{ c.legalForm.name }} · {{ c.industryGroup }}</p>
+        <p>
+          {{ c.street ? `${c.street}, ` : '' }}{{ c.zip }} {{ c.city }}
           <span v-if="c.geoQuality === 'rough'" title="Placed at the postcode's centre until exact address geocoding is added"> · approximate map position</span>
         </p>
-        <p class="text-muted-foreground mt-0.5 text-xs">
+        <p>
           Branchekode
           <a :href="`https://erst.virk.dk/branchekode/stamside/linkKode/${c.industryDb25}`" target="_blank" rel="noopener" class="underline-offset-2 hover:underline">{{ c.industryDb25 }} {{ c.industryName }}</a>
           · hovedafdeling {{ c.industrySection }}
         </p>
-        <p v-if="c.previousName" class="text-muted-foreground mt-0.5 text-xs">Formerly {{ c.previousName }}</p>
-        <p v-if="c.adProtected" class="text-sel mt-1 flex items-center gap-1 text-xs font-medium">
+        <p v-if="c.previousName">Formerly {{ c.previousName }}</p>
+        <p v-if="c.adProtected" class="text-sel mt-0.5 flex items-center gap-1 font-medium">
           <ShieldAlertIcon class="size-3.5" /> Advertising-protected (reklamebeskyttet): no direct marketing
         </p>
       </div>
-      <div class="flex shrink-0 gap-1.5">
+      <div class="flex flex-wrap gap-1.5">
         <Button
           variant="outline" size="sm" :disabled="c.adProtected && !saved"
           :class="saved && 'bg-strong-bg border-strong-line text-strong'"
@@ -70,9 +123,6 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         </Button>
         <Button variant="outline" size="sm" as="a" :href="`https://www.proff.dk/regnskab/-/-/-/${c.cvr}`" target="_blank" rel="noopener" title="Accounts and key figures on proff.dk">
           Regnskab <ExternalLinkIcon />
-        </Button>
-        <Button variant="outline" size="icon-sm" aria-label="Close" @click="selectedCvr = null">
-          <XIcon />
         </Button>
       </div>
     </div>
@@ -113,6 +163,27 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
             </em>
           </div>
         </div>
+
+        <div v-if="accounts" class="flex flex-col gap-1.5">
+          <small class="text-muted-foreground text-[11px]">
+            Annual report {{ accountsPeriod }}
+            <span title="Key figures from the XBRL annual report filed with Erhvervsstyrelsen"> · Erhvervsstyrelsen</span>
+          </small>
+          <div class="grid grid-cols-3 gap-x-3 gap-y-2 max-md:grid-cols-2">
+            <div v-for="f in figureCells" :key="f.key" class="flex min-w-0 flex-col" :title="f.help">
+              <small class="text-muted-foreground text-[11px]">{{ f.label }}</small>
+              <span class="text-sm font-semibold tabular-nums" :class="f.negative && 'text-sel'">
+                {{ f.text }}
+                <em v-if="f.change !== null" class="text-[11px] font-normal not-italic" :class="f.change >= 0 ? 'text-strong' : 'text-sel'">
+                  {{ `${f.change >= 0 ? '↗' : '↘'} ${Math.abs(f.change)}%` }}
+                </em>
+              </span>
+            </div>
+          </div>
+        </div>
+        <p v-else-if="accountsFor === c.cvr && FILES_ACCOUNTS.has(c.legalForm.code)" class="text-muted-foreground text-[11.5px]">
+          No annual report with figures from the last two years.
+        </p>
 
         <div class="flex items-end gap-3">
           <div v-if="c.employeeHistory.length" class="flex flex-col gap-1">

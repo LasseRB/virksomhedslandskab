@@ -16,6 +16,7 @@ const savedSearches = useStorage<{ id: string; name: string; filters: Filter[]; 
 const query = reactive({
   filters: [{ kind: 'type', value: 'ApS', label: 'ApS' }] as Filter[],
   employeeBands: [] as string[],
+  profitBands: [] as string[],
   regions: [] as string[],
   ageBands: [] as string[],
   presence: [] as string[],

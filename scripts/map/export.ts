@@ -1,7 +1,7 @@
 // `npm run map:export` — writes the static map files in public/map/ from data/cvr/companies.ndjson.
 // Run it after each data refresh and commit public/map/ so Netlify serves the new data.
 // See shared/mapdata.ts for the format.
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { isDanishPostcode } from '../../shared/dk.ts'
@@ -14,6 +14,24 @@ const MAX_PER_TILE = 12_000
 const OVERVIEW_PER_SIG = 200 // per region
 
 const postcodes = await loadPostcodes()
+
+// Gross profit from the latest annual report (npm run accounts:fetch), when it has been fetched.
+const ACCOUNTS = 'data/accounts/accounts.ndjson'
+const TO_DKK: Record<string, number> = { DKK: 1, EUR: 7.46 }
+const grossProfit = new Map<number, { end: string, gp: number }>()
+if (existsSync(ACCOUNTS)) {
+  for await (const line of createInterface({ input: createReadStream(ACCOUNTS), crlfDelay: Infinity })) {
+    if (!line) continue
+    let a
+    try { a = JSON.parse(line) } catch { continue }
+    const gp = a.cur?.grossProfit
+    const rate = TO_DKK[a.currency ?? 'DKK']
+    if (gp == null || !rate) continue
+    const old = grossProfit.get(a.cvr)
+    if (!old || a.end > old.end) grossProfit.set(a.cvr, { end: a.end, gp: Math.round((gp * rate) / 1000) })
+  }
+  console.log(`  ${grossProfit.size.toLocaleString('da-DK')} companies with gross profit from annual reports`)
+}
 
 function dict() {
   const index = new Map<string, number>()
@@ -37,7 +55,7 @@ const munis = dict()
 const regions = dict()
 const muniRegion: number[] = []
 
-type Rec = { cvr: number, name: string, lat: number, lon: number, sig: number, g: number, f: number, c: number, ci: number, m: number, e: number, d: number, fl: number, zip: number }
+type Rec = { cvr: number, name: string, lat: number, lon: number, sig: number, g: number, f: number, c: number, ci: number, m: number, e: number, d: number, fl: number, zip: number, gp: number | null }
 const recs: Rec[] = []
 const C = {
   cvr: col('cvr'), name: col('name'), lat: col('lat'), lon: col('lon'), sig: col('sig'), group: col('industry_group'),
@@ -74,20 +92,21 @@ for await (const line of createInterface({ input: createReadStream(INPUT), crlfD
     d: row[C.founded] ? Number(String(row[C.founded]).slice(0, 10).replaceAll('-', '')) : 0,
     fl: (row[C.ad] ? 1 : 0) | (row[C.web] ? 2 : 0),
     zip: Number(row[C.zip]) || 0,
+    gp: grossProfit.get(Number(row[C.cvr]))?.gp ?? null,
   })
 }
 console.log(`  ${recs.length.toLocaleString('da-DK')} companies with a map position (${skipped.toLocaleString('da-DK')} skipped).`)
 
 function columns(rows: Rec[]): MapTile {
   const sorted = [...rows].sort((a, b) => a.cvr - b.cvr)
-  const t: MapTile = { cvr: [], name: [], lat: [], lon: [], sig: [], g: [], f: [], c: [], ci: [], m: [], e: [], d: [], fl: [], zip: [] }
+  const t: MapTile = { cvr: [], name: [], lat: [], lon: [], sig: [], g: [], f: [], c: [], ci: [], m: [], e: [], d: [], fl: [], zip: [], gp: [] }
   let prev = 0
   for (const r of sorted) {
     t.cvr.push(r.cvr - prev)
     prev = r.cvr
     t.name.push(r.name)
     t.lat.push(r.lat); t.lon.push(r.lon); t.sig.push(r.sig); t.g.push(r.g); t.f.push(r.f); t.c.push(r.c)
-    t.ci.push(r.ci); t.m.push(r.m); t.e.push(r.e); t.d.push(r.d); t.fl.push(r.fl); t.zip.push(r.zip)
+    t.ci.push(r.ci); t.m.push(r.m); t.e.push(r.e); t.d.push(r.d); t.fl.push(r.fl); t.zip.push(r.zip); t.gp!.push(r.gp)
   }
   return t
 }

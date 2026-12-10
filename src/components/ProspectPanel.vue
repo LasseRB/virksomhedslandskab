@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAppState } from '@/composables/useAppState'
 import { initials, scoreTone, useCompanies } from '@/composables/useCompanies'
-import { AGE_BANDS, EMPLOYEE_BANDS, PRESENCE, REGIONS } from '@/data/reference'
+import { AGE_BANDS, EMPLOYEE_BANDS, GROSS_PROFIT_BANDS, PRESENCE, REGIONS } from '@/data/reference'
 import type { FilterKind } from '@/data/types'
 
 const { query, selectedCvr, flyTarget } = useAppState()
@@ -18,9 +18,10 @@ const KIND_LABEL: Record<FilterKind, string> = {
 }
 const TONE_TEXT = { strong: 'text-strong', possible: 'text-possible', low: 'text-low' }
 
-type ListKey = 'employeeBands' | 'regions' | 'ageBands' | 'presence'
+type ListKey = 'employeeBands' | 'profitBands' | 'regions' | 'ageBands' | 'presence'
 const facets: { title: string; key: ListKey; options: string[] }[] = [
   { title: 'Employees', key: 'employeeBands', options: EMPLOYEE_BANDS.map(b => b[0]) },
+  { title: 'Gross profit (latest annual report)', key: 'profitBands', options: GROSS_PROFIT_BANDS.map(b => b[0]) },
   { title: 'Region', key: 'regions', options: REGIONS },
   { title: 'Company age', key: 'ageBands', options: AGE_BANDS.map(b => b[0]) },
   { title: 'Online presence', key: 'presence', options: PRESENCE },

@@ -7,7 +7,7 @@
 // size, age, region, website) load all tiles once; the browser caches them.
 import { COORD_SCALE, type MapMeta, type MapTile } from '../../shared/mapdata'
 import { SIGNAL_BITS, sectionOf, type StoredSignal } from '../../shared/dk'
-import { AGE_BANDS, EMPLOYEE_BANDS } from './reference'
+import { AGE_BANDS, EMPLOYEE_BANDS, GROSS_PROFIT_BANDS } from './reference'
 import type { Company, CompanyQuery, QueryResult, ScoredCompany, SignalKey, Signals } from './types'
 
 const BASE = '/map'
@@ -65,7 +65,7 @@ export async function queryMap(q: CompanyQuery, liked: string[]): Promise<QueryR
     ? meta.tiles.filter(([, w, s, e, n]) => e >= bbox[0] && w <= bbox[2] && n >= bbox[1] && s <= bbox[3])
     : meta.tiles
   const needsAll = q.filters.some(f => f.kind !== 'type' && f.kind !== 'group')
-    || q.employeeBands.length > 0 || q.ageBands.length > 0 || q.regions.length > 0 || q.presence.length > 0
+    || q.employeeBands.length > 0 || !!q.profitBands?.length || q.ageBands.length > 0 || q.regions.length > 0 || q.presence.length > 0
   const inViewCount = inView.reduce((a, t) => a + t[5], 0)
   const useOverview = inViewCount > WIDE_VIEW_COMPANIES && !needsAll
   const tiles = await Promise.all(useOverview
@@ -128,6 +128,13 @@ export async function queryMap(q: CompanyQuery, liked: string[]): Promise<QueryR
   if (q.employeeBands.length) {
     const bands = EMPLOYEE_BANDS.filter(b => q.employeeBands.includes(b[0]))
     tests.push((t, r) => bands.some(([, a, z]) => t.e[r] >= a && t.e[r] <= z))
+  }
+  if (q.profitBands?.length) {
+    const bands = GROSS_PROFIT_BANDS.filter(b => q.profitBands!.includes(b[0]))
+    tests.push((t, r) => {
+      const gp = t.gp?.[r]
+      return gp != null && bands.some(([, a, z]) => gp >= a && gp <= z)
+    })
   }
   if (q.regions.length) {
     const ok = new Set(q.regions.map(r => meta.regions.indexOf(r)))

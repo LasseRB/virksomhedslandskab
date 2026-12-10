@@ -48,6 +48,9 @@ export interface MapTile {
   /** Bit 1: advertising-protected, bit 2: has a website. */
   fl: number[]
   zip: number[]
+  /** Gross profit (bruttofortjeneste) in thousands of DKK from the latest annual report, null when unknown.
+   * Missing in files exported before annual reports were added. */
+  gp?: (number | null)[]
 }
 
 export const COORD_SCALE = 100_000
