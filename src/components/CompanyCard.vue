@@ -85,24 +85,30 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
     class="bg-panel absolute right-3.5 bottom-3.5 z-10 flex w-[560px] max-w-[calc(100%-28px)] flex-col gap-3.5 rounded-2xl border px-4.5 py-4 shadow-lg backdrop-blur max-md:left-3.5 max-md:w-auto"
     aria-live="polite"
   >
-    <div class="flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h2 class="text-base font-semibold">{{ c.name }}</h2>
-        <p class="text-muted-foreground mt-0.5 text-xs">
-          CVR {{ c.cvr }} · {{ c.legalForm.name }} · {{ c.street }}, {{ c.zip }} {{ c.city }} · {{ c.industryGroup }}
+    <div class="flex flex-col gap-2.5">
+      <div class="flex items-start justify-between gap-3">
+        <h2 class="min-w-0 text-base leading-snug font-semibold">{{ c.name }}</h2>
+        <Button variant="outline" size="icon-sm" class="-mt-0.5 shrink-0" aria-label="Close" @click="selectedCvr = null">
+          <XIcon />
+        </Button>
+      </div>
+      <div class="text-muted-foreground -mt-1.5 flex flex-col gap-0.5 text-xs">
+        <p>CVR {{ c.cvr }} · {{ c.legalForm.name }} · {{ c.industryGroup }}</p>
+        <p>
+          {{ c.street ? `${c.street}, ` : '' }}{{ c.zip }} {{ c.city }}
           <span v-if="c.geoQuality === 'rough'" title="Placed at the postcode's centre until exact address geocoding is added"> · approximate map position</span>
         </p>
-        <p class="text-muted-foreground mt-0.5 text-xs">
+        <p>
           Branchekode
           <a :href="`https://erst.virk.dk/branchekode/stamside/linkKode/${c.industryDb25}`" target="_blank" rel="noopener" class="underline-offset-2 hover:underline">{{ c.industryDb25 }} {{ c.industryName }}</a>
           · hovedafdeling {{ c.industrySection }}
         </p>
-        <p v-if="c.previousName" class="text-muted-foreground mt-0.5 text-xs">Formerly {{ c.previousName }}</p>
-        <p v-if="c.adProtected" class="text-sel mt-1 flex items-center gap-1 text-xs font-medium">
+        <p v-if="c.previousName">Formerly {{ c.previousName }}</p>
+        <p v-if="c.adProtected" class="text-sel mt-0.5 flex items-center gap-1 font-medium">
           <ShieldAlertIcon class="size-3.5" /> Advertising-protected (reklamebeskyttet): no direct marketing
         </p>
       </div>
-      <div class="flex shrink-0 gap-1.5">
+      <div class="flex flex-wrap gap-1.5">
         <Button
           variant="outline" size="sm" :disabled="c.adProtected && !saved"
           :class="saved && 'bg-strong-bg border-strong-line text-strong'"
@@ -117,9 +123,6 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         </Button>
         <Button variant="outline" size="sm" as="a" :href="`https://www.proff.dk/regnskab/-/-/-/${c.cvr}`" target="_blank" rel="noopener" title="Accounts and key figures on proff.dk">
           Regnskab <ExternalLinkIcon />
-        </Button>
-        <Button variant="outline" size="icon-sm" aria-label="Close" @click="selectedCvr = null">
-          <XIcon />
         </Button>
       </div>
     </div>
