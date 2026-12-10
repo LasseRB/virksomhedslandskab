@@ -2,14 +2,12 @@
 // Local file by default (data/companies.db); set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in .env to load
 // into Turso instead. Creates the schema if needed and only writes companies that are new or changed,
 // so an interrupted import can be resumed by running it again (`--full` rewrites everything).
-// Coordinates come from the geocoder cache (data/geo/postcodes.json, see `npm run geo:postcodes`).
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { createClient, type InStatement } from '@libsql/client'
-import {
-  SIGNAL_BITS, cellOf, industryGroupOf, isDanishPostcode, legalFormCode, nameWords, regionOfKommune, sectionOf,
-} from '../../shared/dk.ts'
+import { isDanishPostcode, nameWords } from '../../shared/dk.ts'
+import { COLUMNS, loadPostcodes, toRow as toDbRow, type Value } from './rows.ts'
 
 // Optional input file; any other arguments (e.g. fetch options passed along by data:refresh) are ignored.
 const INPUT = process.argv.slice(2).find(a => a.endsWith('.ndjson')) ?? 'data/cvr/companies.ndjson'
@@ -17,46 +15,8 @@ const DB_URL = process.env.TURSO_DATABASE_URL || 'file:data/companies.db'
 const remote = !DB_URL.startsWith('file:')
 if (!remote) await mkdir('data', { recursive: true })
 
-const postcodes: Record<string, { lat: number, lon: number } | null> =
-  JSON.parse(await readFile('data/geo/postcodes.json', 'utf8').catch(() => '{}'))
+const postcodes = await loadPostcodes()
 
-// Spread companies a little around their postcode centre so they don't sit on one point.
-// Deterministic per CVR number, up to ~350 m.
-function jitter(cvr: string, lat: number, lon: number): [number, number] {
-  let h = 2166136261
-  for (const ch of cvr) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
-  const a = ((h >>> 0) % 3600) / 3600 * 2 * Math.PI
-  const r = (((h >>> 12) % 1000) / 1000) ** 0.5 * 0.0032
-  return [lat + r * Math.sin(a), lon + (r * Math.cos(a)) / Math.cos((lat * Math.PI) / 180)]
-}
-
-const titleCase = (s: string | null) =>
-  s ? s.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase()) : null
-
-const COLUMNS = [
-  'cvr', 'name', 'previous_name', 'status', 'legal_form', 'legal_form_name', 'founded_on', 'industry_db25',
-  'industry_name', 'industry_group', 'industry_section', 'employees', 'employees_period', 'employees_as_of',
-  'employee_history', 'website', 'ad_protected', 'street', 'zip', 'city', 'municipality_code', 'municipality',
-  'region', 'lat', 'lon', 'cell', 'geo_quality', 'sig', 'cvr_updated_at',
-]
-
-type Value = string | number | null
-function toRow(r: any): Value[] {
-  const p = r.zip ? postcodes[r.zip] : null
-  const [lat, lon] = p ? jitter(r.cvr, p.lat, p.lon) : [null, null]
-  const s = r.signals ?? {}
-  let sig = 0
-  for (const [k, bit] of Object.entries(SIGNAL_BITS)) if (s[k]) sig |= bit
-  return [
-    r.cvr, r.name ?? `CVR ${r.cvr}`, r.previous_name ?? null, r.status ?? null, legalFormCode(r.legal_form),
-    r.legal_form_name ?? null, r.founded_on ?? null, r.industry_db25 ?? null, r.industry_name ?? null,
-    industryGroupOf(r.industry_db25), sectionOf(r.industry_db25), r.employees_count ?? null,
-    r.employees_period ?? null, r.employees_as_of ?? null, JSON.stringify(r.employee_history ?? []),
-    r.website ?? null, r.ad_protected ? 1 : 0, r.street ?? null, r.zip ?? null, r.city ?? null,
-    r.municipality_code ?? null, titleCase(r.municipality), regionOfKommune(r.municipality_code),
-    lat, lon, cellOf(lat, lon), p ? 'postcode' : null, sig, r.updated_at ?? null,
-  ]
-}
 const LAT = COLUMNS.indexOf('lat')
 
 const db = createClient({ url: DB_URL, authToken: process.env.TURSO_AUTH_TOKEN })
@@ -148,7 +108,7 @@ for await (const line of createInterface({ input: createReadStream(INPUT), crlfD
   if (!line.trim()) continue
   const r = JSON.parse(line)
   if (!isDanishPostcode(r.zip)) { skipped++; continue }
-  const row = toRow(r)
+  const row = toDbRow(r, postcodes)
   if (row[LAT] === null) noGeo++
   n++
   if (n % 50000 === 0) console.log(`  ${n.toLocaleString('da-DK')} read, ${written.toLocaleString('da-DK')} written (${Math.round((Date.now() - started) / 1000)}s)`)

@@ -371,7 +371,7 @@ async function suggest(text: string): Promise<Suggestion[]> {
   const [byName, byCvr] = await Promise.all([
     longest
       ? select(`select c.cvr, c.name, c.city, c.employees
-                from (select cvr from name_words where word >= :a and word < :b limit 500) w join companies c on c.cvr = w.cvr`,
+                from (select cvr from name_words where word >= :a and word < :b limit 60) w join companies c on c.cvr = w.cvr`,
         { a: longest, b: longest + UPPER })
       : Promise.resolve([]),
     /^\d{4,8}$/.test(digits)

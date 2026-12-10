@@ -95,7 +95,7 @@ Your CVR login goes in `.env`, which is gitignored. It is only read by the scrip
 7. With `VITE_DATA_SOURCE=api` in `.env`, `npm run dev` now shows the real companies. The dev server serves
    `/api` from `server/api.ts`, the same code Netlify runs as a function in production.
 
-`npm run data:refresh` runs steps 3–6 in one go and stops at the first step that fails. Fetch options go
+`npm run data:refresh` runs steps 3–6 plus `map:export` in one go and stops at the first step that fails. Fetch options go
 after `--` and are passed to the fetch step only, e.g. `npm run data:refresh -- --kommune 101`.
 
 Only Danish addresses are kept. Companies registered in Greenland (39xx) or the Faroe Islands are skipped,
@@ -104,29 +104,29 @@ since the map and the postcode lookup cover Denmark only.
 Everything under `data/` stays on your machine (gitignored). The CVR connection lives in one module,
 `scripts/cvr/client.mjs`, so a move to Datafordeler only changes that file.
 
-### Database
+### Map data and database
 
-The data lives in SQLite. Locally that's the file `data/companies.db` (about 530 MB, gitignored), so no
-database server is needed. In production it's [Turso](https://turso.tech), hosted SQLite, whose free plan
-(5 GB, 500 million rows read a month) fits the whole register.
+The map ranks companies **in the browser**, from compact static files in `public/map/` (about 20 MB
+compressed for all of Denmark, served from Netlify's CDN and cached by the browser). `npm run map:export`
+writes them from `data/cvr/companies.ndjson`; commit `public/map/` after a refresh so Netlify serves the
+new data. See `shared/mapdata.ts` for the format.
+- A zoomed-in view loads the tiles it covers (each at most 12,000 companies), so its list and count are exact.
+- A wide view (more than ~300,000 companies) uses an overview: the 200 biggest companies of each signal
+  combination in each region. The count then shows as e.g. "6.960+".
+- Filters that need every company (text, branchekode, place, size, age, region, website) load all tiles once.
 
-Turso counts rows read, so the schema (`db/schema.sql`) and API are built to read few rows:
-- A company's score depends only on its signals, which are packed into one number (`sig`). The API fetches
-  the highest score levels first and stops once it has 2,000 companies. A map move reads a few thousand
-  rows instead of every company in view.
-- Each company sits in a ~11 × 12 km grid square (`cell`), so zoomed-in views only read their own squares.
-- Search suggestions use small pre-counted tables (`search_facets`, `sig_list`, `cell_list`) and an index
-  of name words (`name_words`). Company search matches the start of any word in the name.
-- When the list is cut off at 2,000, the panel shows "2.000+" instead of an exact count.
+Company details, search suggestions and "New companies" come from the database through `/api`: Turso
+(hosted SQLite) in production, the local file `data/companies.db` in development. Those are lookups of a
+few rows, which Turso handles quickly. (Ranking the map in Turso was too slow: it reads scattered rows at
+a few milliseconds each, and a country view touches tens of thousands.)
 
-To load the data into Turso: put `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` and run
-`npm run db:import`. Loading the full register writes about 3 million rows (companies plus name words), about a third of the free
-plan's 10 million a month. Re-running the import only writes companies that are new or whose data
-changed (it first reads what's already there, about 900,000 rows read), so an interrupted import can
-simply be started again, and a monthly refresh only spends writes on what CVR changed. Add `-- --full`
-to rewrite everything.
+To load the database: put `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in `.env` (leave them empty for the
+local file) and run `npm run db:import`. It only writes companies that are new or whose data changed, so an
+interrupted import can be started again (`-- --full` rewrites everything). A full first load writes about
+3 million rows, a third of Turso's free 10 million a month. The import also writes `server/summary.json`,
+a copy of the small summary tables the API falls back to if they couldn't be written; commit it too.
 
-`API_DEBUG=1 npm run dev` logs how each map query walks the score levels.
+`API_DEBUG=1 npm run dev` logs how the (no longer used by the app) `/api/query` endpoint walks score levels.
 
 ### Known gaps
 
@@ -135,6 +135,8 @@ to rewrite everything.
 - **No people or LinkedIn data** for real companies yet; the Contacts tab is empty for them.
 - **Moved-address arcs** aren't drawn for real data (the old address has no coordinates).
 - The list and map show the top 2,000 companies in the visible map area for the chosen profile.
+- Company search in the search box matches the start of words in names (via the database); the "Search all
+  fields" filter matches anywhere in the name, town or CVR number (in the browser).
 
 ## Deploy
 

@@ -1,7 +1,9 @@
-// Provider backed by the /api endpoints (server/api.ts → Postgres with real CVR data).
+// Real CVR data. The map list is ranked in the browser from static files (src/data/mapdata.ts);
+// company details, search suggestions and new companies come from /api (server/api.ts → Turso).
 import type { CompanyProvider } from './provider'
 import type { Company, CompanyQuery, QueryResult, Suggestion } from './types'
 import { DEFAULT_LIKED_GROUPS } from '../../shared/dk'
+import { queryMap } from './mapdata'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, init)
@@ -18,13 +20,9 @@ export class ApiProvider implements CompanyProvider {
   readonly label = 'CVR data'
   private cache = new Map<string, Company>()
 
-  // List rows leave out employee history, so they aren't cached; getCompany loads the full record.
-  async query(q: CompanyQuery): Promise<QueryResult> {
-    return request<QueryResult>('/query', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...q, liked: q.liked ?? DEFAULT_LIKED_GROUPS }),
-    })
+  // List rows are compact (no street, website or history), so they aren't cached; getCompany loads the full record.
+  query(q: CompanyQuery): Promise<QueryResult> {
+    return queryMap(q, q.liked ?? DEFAULT_LIKED_GROUPS)
   }
 
   async getCompany(cvr: string) {

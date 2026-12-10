@@ -12,7 +12,8 @@
     "cvr:normalize": "node scripts/cvr/normalize.mjs",
     "geo:postcodes": "node scripts/geo/postcodes.mjs",
     "db:import": "tsx --env-file-if-exists=.env scripts/db/import.ts",
-    "data:refresh": "node scripts/refresh.mjs"
+    "data:refresh": "node scripts/refresh.mjs",
+    "map:export": "tsx scripts/map/export.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

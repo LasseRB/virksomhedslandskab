@@ -1,5 +1,5 @@
 // `npm run data:refresh -- [fetch options]` — runs the whole pipeline:
-//   cvr:fetch (with your options, e.g. --kommune 101) → cvr:normalize → geo:postcodes → db:import
+//   cvr:fetch (with your options, e.g. --kommune 101) → cvr:normalize → geo:postcodes → map:export → db:import
 // Stops at the first step that fails.
 import { spawnSync } from 'node:child_process'
 
@@ -8,6 +8,7 @@ const steps = [
   ['cvr:fetch', fetchArgs],
   ['cvr:normalize', []],
   ['geo:postcodes', []],
+  ['map:export', []],
   ['db:import', []],
 ]
 for (const [script, args] of steps) {
@@ -18,4 +19,4 @@ for (const [script, args] of steps) {
     process.exit(r.status ?? 1)
   }
 }
-console.log('\n✓ Data refreshed. Start the app with `npm run dev`.')
+console.log('\n✓ Data refreshed. Commit public/map/ and push to update the deployed map; start the app locally with `npm run dev`.')
