@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { BookmarkCheckIcon, BookmarkPlusIcon, ExternalLinkIcon, ShieldAlertIcon, XIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
+import CompanyNotesEditor from './CompanyNotesEditor.vue'
+import LinkTypeIcon from './LinkTypeIcon.vue'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppState } from '@/composables/useAppState'
 import { initials, scoreTone, shortName, useCompanies } from '@/composables/useCompanies'
+import { LINK_TYPE_LABEL, linkText, useCompanyNotes } from '@/composables/useCompanyNotes'
 import { getAccounts, type Accounts } from '@/data/accounts'
 import { SIGNALS } from '@/data/reference'
 import { companyAgeYears } from '@/data/sample'
@@ -30,6 +33,15 @@ const founded = computed(() => {
 const maxEmp = computed(() => Math.max(1, ...(c.value?.employeeHistory.map(h => h.count) ?? [1])))
 const usedSignals = computed(() => SIGNALS.filter(s => activeProfile.value.weights[s.key]))
 const saved = computed(() => !!(c.value && shortlist.value[c.value.cvr]))
+
+// Your own notes and links for this company.
+const { get: getNotes, firstLink } = useCompanyNotes()
+const own = computed(() => (c.value ? getNotes(c.value.cvr) : null))
+const ownWebsite = computed(() => (c.value ? firstLink(c.value.cvr, 'website') : undefined))
+const ownLinkedin = computed(() => (c.value ? firstLink(c.value.cvr, 'linkedin') : undefined))
+const ownCount = computed(() => (own.value ? own.value.links.length + (own.value.note.trim() ? 1 : 0) : 0))
+const tab = ref('overview')
+watch(() => c.value?.cvr, () => { tab.value = 'overview' })
 
 // Key figures from the latest annual report (Erhvervsstyrelsen), loaded when the card opens.
 const accounts = ref<Accounts | null>(null)
@@ -124,14 +136,31 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
         <Button variant="outline" size="sm" as="a" :href="`https://www.proff.dk/regnskab/-/-/-/${c.cvr}`" target="_blank" rel="noopener" title="Accounts and key figures on proff.dk">
           Regnskab <ExternalLinkIcon />
         </Button>
+        <Button
+          v-for="l in own?.links ?? []" :key="l.id"
+          variant="outline" size="sm" as="a" :href="l.url" target="_blank" rel="noopener noreferrer"
+          class="max-w-52" :title="`${LINK_TYPE_LABEL[l.type]}: ${l.url}`"
+        >
+          <LinkTypeIcon :type="l.type" />
+          <span class="truncate">{{ l.label || (l.type === 'other' || l.type === 'website' ? linkText(l) : LINK_TYPE_LABEL[l.type]) }}</span>
+        </Button>
       </div>
+      <button
+        v-if="own?.note.trim() && tab !== 'notes'"
+        class="text-muted-foreground bg-muted/60 line-clamp-2 rounded-lg px-2.5 py-1.5 text-left text-xs whitespace-pre-line hover:text-foreground"
+        title="Edit note"
+        @click="tab = 'notes'"
+      >
+        {{ own.note }}
+      </button>
     </div>
 
-    <Tabs default-value="overview" class="gap-3">
+    <Tabs v-model="tab" class="gap-3">
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="contacts">Contacts ({{ c.contacts.length }})</TabsTrigger>
         <TabsTrigger value="web">Website and LinkedIn</TabsTrigger>
+        <TabsTrigger value="notes">Notes and links{{ ownCount ? ` (${ownCount})` : '' }}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview" class="flex flex-col gap-3.5">
@@ -157,9 +186,9 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
           </div>
           <div class="flex min-w-0 flex-col gap-0.5">
             <small class="text-muted-foreground text-[11px]">Website</small>
-            <strong class="text-[22px] leading-tight tracking-tight">{{ c.website ? 'Yes' : 'None' }}</strong>
-            <em class="truncate text-[11px] not-italic" :class="c.website ? 'text-muted-foreground' : 'text-sel'">
-              {{ c.website ? `${c.website} · ${c.websiteSource}` : 'None found' }}
+            <strong class="text-[22px] leading-tight tracking-tight">{{ c.website || ownWebsite ? 'Yes' : 'None' }}</strong>
+            <em class="truncate text-[11px] not-italic" :class="c.website || ownWebsite ? 'text-muted-foreground' : 'text-sel'">
+              {{ c.website ? `${c.website} · ${c.websiteSource}` : ownWebsite ? `${linkText(ownWebsite)} · added by you` : 'None found' }}
             </em>
           </div>
         </div>
@@ -239,9 +268,19 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
             <a v-if="c.website" :href="`https://${c.website}`" target="_blank" rel="noopener" class="hover:underline">{{ c.website }}</a>
             {{ c.website ? (c.websiteSource === 'CVR' ? ' · registered in CVR' : ' · found by domain check') : 'none in CVR or by domain check' }}
           </em>
-          <span :class="c.linkedin ? 'text-strong' : 'text-sel'">{{ c.linkedin ? '✓' : '!' }}</span>
+          <template v-if="!c.website && ownWebsite">
+            <span class="text-strong">✓</span>
+            <span>Website (yours)</span>
+            <em class="text-muted-foreground text-xs not-italic">
+              <a :href="ownWebsite.url" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ linkText(ownWebsite) }}</a> · added by you
+            </em>
+          </template>
+          <span :class="c.linkedin || ownLinkedin ? 'text-strong' : 'text-sel'">{{ c.linkedin || ownLinkedin ? '✓' : '!' }}</span>
           <span>LinkedIn company page</span>
-          <em class="text-muted-foreground text-xs not-italic">{{ c.linkedin ? `found · ${c.linkedin.followers} followers` : 'no page found' }}</em>
+          <em class="text-muted-foreground text-xs not-italic">
+            <template v-if="ownLinkedin"><a :href="ownLinkedin.url" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ linkText(ownLinkedin) }}</a> · added by you</template>
+            <template v-else>{{ c.linkedin ? `found · ${c.linkedin.followers} followers` : 'no page found' }}</template>
+          </em>
           <template v-if="c.linkedin">
             <span :class="c.linkedin.rangeMatchesCvr ? 'text-strong' : 'text-sel'">{{ c.linkedin.rangeMatchesCvr ? '✓' : '!' }}</span>
             <span>Employees on LinkedIn</span>
@@ -254,14 +293,19 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
             <em class="text-muted-foreground text-xs not-italic">{{ c.linkedin.monthsSinceLastPost === 0 ? 'this month' : `${c.linkedin.monthsSinceLastPost} months ago` }}</em>
           </template>
         </div>
-        <div>
+        <div class="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" as="a" target="_blank" rel="noopener" :href="li(`companies/?keywords=${encodeURIComponent(shortName(c.name))}`)">
             Find on LinkedIn <ExternalLinkIcon />
           </Button>
+          <Button variant="ghost" size="sm" @click="tab = 'notes'">Add your own links</Button>
         </div>
         <p class="text-muted-foreground text-[11.5px]">
           {{ c.linkedin ? 'LinkedIn figures here are sample data.' : 'No LinkedIn data yet.' }} Automatic website checks and LinkedIn matching by name, address and domain come later.
         </p>
+      </TabsContent>
+
+      <TabsContent value="notes">
+        <CompanyNotesEditor :cvr="c.cvr" :company-name="c.name" />
       </TabsContent>
     </Tabs>
   </div>

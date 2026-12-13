@@ -3,13 +3,16 @@ import { MapPinIcon, ShieldAlertIcon, Trash2Icon } from '@lucide/vue'
 import { computed, ref, watchEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import LinkTypeIcon from './LinkTypeIcon.vue'
 import { STATUS_LABELS, useAppState } from '@/composables/useAppState'
+import { LINK_TYPE_LABEL, linkText, useCompanyNotes } from '@/composables/useCompanyNotes'
 import { scoreTone, useCompanies } from '@/composables/useCompanies'
 import { scoreCompany } from '@/data/provider'
 import type { Company, ShortlistStatus } from '@/data/types'
 
 const { shortlist, updateShortlist, toggleShortlist, activeProfile, selectedCvr, view, flyTarget } = useAppState()
 const { provider } = useCompanies()
+const { get: getNotes, setNote } = useCompanyNotes()
 const TONE_TEXT = { strong: 'text-strong', possible: 'text-possible', low: 'text-low' }
 
 const companies = ref<Record<string, Company>>({})
@@ -79,6 +82,14 @@ function showOnMap(c: Company) {
               <div v-if="r.company.adProtected" class="text-sel mt-0.5 flex items-center gap-1 text-xs">
                 <ShieldAlertIcon class="size-3.5" /> Advertising-protected: do not contact for marketing
               </div>
+              <div v-if="getNotes(r.entry.cvr).links.length" class="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs">
+                <a
+                  v-for="l in getNotes(r.entry.cvr).links" :key="l.id" :href="l.url" target="_blank" rel="noopener noreferrer"
+                  class="flex max-w-56 items-center gap-1 hover:underline" :title="`${LINK_TYPE_LABEL[l.type]}: ${l.url}`"
+                >
+                  <LinkTypeIcon :type="l.type" /><span class="truncate">{{ l.label || linkText(l) }}</span>
+                </a>
+              </div>
             </td>
             <td class="px-3 py-2.5 font-bold tabular-nums" :class="TONE_TEXT[scoreTone(r.score)]">{{ r.score }}</td>
             <td class="px-3 py-2.5">
@@ -93,9 +104,9 @@ function showOnMap(c: Company) {
             </td>
             <td class="px-3 py-2.5">
               <Textarea
-                :model-value="r.entry.note" placeholder="Add a note…" class="min-h-9 text-[13px]" rows="1"
+                :model-value="getNotes(r.entry.cvr).note" placeholder="Add a note…" class="min-h-9 text-[13px]" rows="1"
                 :aria-label="`Note for ${r.company.name}`"
-                @update:model-value="v => updateShortlist(r.entry.cvr, { note: String(v) })"
+                @update:model-value="v => setNote(r.entry.cvr, String(v))"
               />
             </td>
             <td class="px-3 py-2.5">

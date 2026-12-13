@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { SlidersHorizontalIcon, XIcon } from '@lucide/vue'
+import { SlidersHorizontalIcon, StickyNoteIcon, XIcon } from '@lucide/vue'
 import { ref } from 'vue'
+import LinkTypeIcon from './LinkTypeIcon.vue'
 import SearchBox from './SearchBox.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAppState } from '@/composables/useAppState'
 import { initials, scoreTone, useCompanies } from '@/composables/useCompanies'
+import { LINK_TYPE_LABEL, useCompanyNotes } from '@/composables/useCompanyNotes'
 import { AGE_BANDS, EMPLOYEE_BANDS, GROSS_PROFIT_BANDS, PRESENCE, REGIONS } from '@/data/reference'
 import type { FilterKind } from '@/data/types'
 
 const { query, selectedCvr, flyTarget } = useAppState()
 const { result, provider, error } = useCompanies()
+const { get: getNotes } = useCompanyNotes()
+/** One icon per link type you've added, so a row stays compact. */
+const linkTypes = (cvr: string) => [...new Set(getNotes(cvr).links.map(l => l.type))]
 const showFilters = ref(false)
 
 const KIND_LABEL: Record<FilterKind, string> = {
@@ -112,6 +117,14 @@ const typeShort = (code: string) => (code === 'Enkeltmandsvirksomhed' ? 'Enkeltm
           <b class="truncate text-[13px] font-semibold">{{ c.name }}</b>
           <small class="text-muted-foreground truncate text-[11.5px]">
             {{ c.city }} · {{ typeShort(c.legalForm.code) }} · {{ c.employees }} {{ c.employees === 1 ? 'employee' : 'employees' }}
+          </small>
+          <small
+            v-if="getNotes(c.cvr).note.trim() || getNotes(c.cvr).links.length"
+            class="text-foreground/80 mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px]"
+          >
+            <LinkTypeIcon v-for="t in linkTypes(c.cvr)" :key="t" :type="t" :title="LINK_TYPE_LABEL[t]" />
+            <StickyNoteIcon v-if="getNotes(c.cvr).note.trim()" class="text-possible size-3.5 shrink-0" aria-label="Has a note" />
+            <span class="truncate italic">{{ getNotes(c.cvr).note.trim().split('\n')[0] }}</span>
           </small>
         </span>
         <span class="shrink-0 text-[13px] font-bold tabular-nums" :class="TONE_TEXT[scoreTone(score)]">{{ score }}</span>
