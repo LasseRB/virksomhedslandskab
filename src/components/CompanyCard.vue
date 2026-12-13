@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { BookmarkCheckIcon, BookmarkPlusIcon, ExternalLinkIcon, ShieldAlertIcon, XIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import CompanyNotesEditor from './CompanyNotesEditor.vue'
+import CompanyLinksEditor from './CompanyLinksEditor.vue'
 import LinkTypeIcon from './LinkTypeIcon.vue'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppState } from '@/composables/useAppState'
 import { initials, scoreTone, shortName, useCompanies } from '@/composables/useCompanies'
@@ -35,11 +36,10 @@ const usedSignals = computed(() => SIGNALS.filter(s => activeProfile.value.weigh
 const saved = computed(() => !!(c.value && shortlist.value[c.value.cvr]))
 
 // Your own notes and links for this company.
-const { get: getNotes, firstLink } = useCompanyNotes()
+const { get: getNotes, firstLink, setNote } = useCompanyNotes()
 const own = computed(() => (c.value ? getNotes(c.value.cvr) : null))
 const ownWebsite = computed(() => (c.value ? firstLink(c.value.cvr, 'website') : undefined))
 const ownLinkedin = computed(() => (c.value ? firstLink(c.value.cvr, 'linkedin') : undefined))
-const ownCount = computed(() => (own.value ? own.value.links.length + (own.value.note.trim() ? 1 : 0) : 0))
 const tab = ref('overview')
 watch(() => c.value?.cvr, () => { tab.value = 'overview' })
 
@@ -159,8 +159,8 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="contacts">Contacts ({{ c.contacts.length }})</TabsTrigger>
-        <TabsTrigger value="web">Website and LinkedIn</TabsTrigger>
-        <TabsTrigger value="notes">Notes and links{{ ownCount ? ` (${ownCount})` : '' }}</TabsTrigger>
+        <TabsTrigger value="web">Website and links{{ own?.links.length ? ` (${own.links.length})` : '' }}</TabsTrigger>
+        <TabsTrigger value="notes">Notes{{ own?.note.trim() ? ' (1)' : '' }}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview" class="flex flex-col gap-3.5">
@@ -262,19 +262,16 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
 
       <TabsContent value="web" class="flex flex-col gap-2.5">
         <div class="grid grid-cols-[22px_1fr_auto] items-center gap-x-2 gap-y-1 text-[13px]">
-          <span :class="c.website ? 'text-strong' : 'text-sel'">{{ c.website ? '✓' : '!' }}</span>
+          <span :class="c.website || ownWebsite ? 'text-strong' : 'text-sel'">{{ c.website || ownWebsite ? '✓' : '!' }}</span>
           <span>Website</span>
           <em class="text-muted-foreground text-xs not-italic">
-            <a v-if="c.website" :href="`https://${c.website}`" target="_blank" rel="noopener" class="hover:underline">{{ c.website }}</a>
-            {{ c.website ? (c.websiteSource === 'CVR' ? ' · registered in CVR' : ' · found by domain check') : 'none in CVR or by domain check' }}
+            <template v-if="c.website">
+              <a :href="`https://${c.website}`" target="_blank" rel="noopener" class="hover:underline">{{ c.website }}</a>
+              {{ c.websiteSource === 'CVR' ? ' · registered in CVR' : ' · found by domain check' }}
+            </template>
+            <template v-else-if="ownWebsite"><a :href="ownWebsite.url" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ linkText(ownWebsite) }}</a> · added by you</template>
+            <template v-else>none in CVR or by domain check</template>
           </em>
-          <template v-if="!c.website && ownWebsite">
-            <span class="text-strong">✓</span>
-            <span>Website (yours)</span>
-            <em class="text-muted-foreground text-xs not-italic">
-              <a :href="ownWebsite.url" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ linkText(ownWebsite) }}</a> · added by you
-            </em>
-          </template>
           <span :class="c.linkedin || ownLinkedin ? 'text-strong' : 'text-sel'">{{ c.linkedin || ownLinkedin ? '✓' : '!' }}</span>
           <span>LinkedIn company page</span>
           <em class="text-muted-foreground text-xs not-italic">
@@ -297,15 +294,22 @@ const li = (path: string) => `https://www.linkedin.com/search/results/${path}`
           <Button variant="outline" size="sm" as="a" target="_blank" rel="noopener" :href="li(`companies/?keywords=${encodeURIComponent(shortName(c.name))}`)">
             Find on LinkedIn <ExternalLinkIcon />
           </Button>
-          <Button variant="ghost" size="sm" @click="tab = 'notes'">Add your own links</Button>
         </div>
+        <CompanyLinksEditor :cvr="c.cvr" :company-name="c.name" />
         <p class="text-muted-foreground text-[11.5px]">
           {{ c.linkedin ? 'LinkedIn figures here are sample data.' : 'No LinkedIn data yet.' }} Automatic website checks and LinkedIn matching by name, address and domain come later.
         </p>
       </TabsContent>
 
-      <TabsContent value="notes">
-        <CompanyNotesEditor :cvr="c.cvr" :company-name="c.name" />
+      <TabsContent value="notes" class="flex flex-col gap-1.5">
+        <Textarea
+          :model-value="own?.note ?? ''"
+          :aria-label="`Notes about ${c.name}`"
+          placeholder="Anything worth remembering: who you spoke to, next step, impressions…"
+          class="max-h-48 min-h-24 text-[13px]"
+          @update:model-value="v => setNote(c!.cvr, String(v))"
+        />
+        <p class="text-muted-foreground text-[11.5px]">Saved automatically in this browser. Also shown in the results list and on the shortlist.</p>
       </TabsContent>
     </Tabs>
   </div>

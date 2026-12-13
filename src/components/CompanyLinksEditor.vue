@@ -4,12 +4,11 @@ import { computed, ref, watch } from 'vue'
 import LinkTypeIcon from './LinkTypeIcon.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { detectLinkType, LINK_TYPES, linkText, normalizeUrl, useCompanyNotes } from '@/composables/useCompanyNotes'
 import type { LinkType } from '@/data/types'
 
 const props = defineProps<{ cvr: string; companyName: string }>()
-const { get, setNote, addLink, updateLink, removeLink } = useCompanyNotes()
+const { get, addLink, updateLink, removeLink } = useCompanyNotes()
 const entry = computed(() => get(props.cvr))
 
 // New link form. The type follows the address until you pick one yourself.
@@ -48,18 +47,7 @@ function submit() {
 <template>
   <div class="flex flex-col gap-3">
     <div class="flex flex-col gap-1.5">
-      <label :for="`note-${cvr}`" class="text-muted-foreground text-[11px] font-semibold">Notes</label>
-      <Textarea
-        :id="`note-${cvr}`"
-        :model-value="entry.note"
-        placeholder="Anything worth remembering: who you spoke to, next step, impressions…"
-        class="max-h-40 min-h-16 text-[13px]"
-        @update:model-value="v => setNote(cvr, String(v))"
-      />
-    </div>
-
-    <div class="flex flex-col gap-1.5">
-      <p class="text-muted-foreground text-[11px] font-semibold">Links</p>
+      <p class="text-muted-foreground text-[11px] font-semibold">Your links</p>
       <ul v-if="entry.links.length" class="flex flex-col overflow-hidden rounded-xl border">
         <li v-for="l in entry.links" :key="l.id" class="flex items-center gap-2 border-b px-2.5 py-1.5 last:border-b-0">
           <LinkTypeIcon :type="l.type" />
@@ -96,7 +84,7 @@ function submit() {
       </form>
       <p v-if="error" class="text-sel text-[11.5px]" role="alert">{{ error }}</p>
       <p v-else class="text-muted-foreground text-[11.5px]">
-        LinkedIn, Facebook and Instagram addresses are recognised automatically. Notes and links are saved in this browser.
+        LinkedIn, Facebook and Instagram addresses are recognised automatically. Your links are saved in this browser.
       </p>
     </div>
   </div>
