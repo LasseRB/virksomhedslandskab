@@ -123,6 +123,23 @@ export interface ScoringProfile {
 
 export type ShortlistStatus = 'new' | 'researching' | 'contacted' | 'client' | 'not_relevant'
 
+export type LinkType = 'website' | 'linkedin' | 'facebook' | 'instagram' | 'other'
+
+export interface CompanyLink {
+  id: string
+  type: LinkType
+  url: string
+  /** Optional text to show instead of the address. */
+  label?: string
+}
+
+/** Your own notes and links for a company, keyed by CVR. */
+export interface CompanyNotes {
+  note: string
+  links: CompanyLink[]
+  updatedAt: string
+}
+
 export interface ShortlistEntry {
   cvr: string
   status: ShortlistStatus

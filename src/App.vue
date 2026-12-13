@@ -13,10 +13,12 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAppState } from '@/composables/useAppState'
 import { useCompanies } from '@/composables/useCompanies'
+import { useCompanyNotes } from '@/composables/useCompanyNotes'
 import { exportCsv } from '@/lib/csv'
 
 const { profiles, activeProfileId, activeProfile, view, isDark, saveSearch, savedSearches, query, shortlist } = useAppState()
 const { result, provider } = useCompanies()
+const { notes } = useCompanyNotes()
 const editorOpen = ref(false)
 
 const NAV = [
@@ -114,7 +116,7 @@ function applySaved(id: string) {
               <option v-for="s in savedSearches" :key="s.id" :value="s.id">{{ s.name }}</option>
             </select>
             <Button variant="outline" @click="onSaveSearch"><SaveIcon /> Save search</Button>
-            <Button @click="exportCsv(result.items, activeProfile.name)"><DownloadIcon /> Export CSV</Button>
+            <Button @click="exportCsv(result.items, activeProfile.name, notes)"><DownloadIcon /> Export CSV</Button>
           </div>
         </div>
 
